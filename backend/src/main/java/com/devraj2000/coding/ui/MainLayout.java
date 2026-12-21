@@ -6,9 +6,10 @@ import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.sidenav.SideNav;
 import com.vaadin.flow.component.sidenav.SideNavItem;
-import com.vaadin.flow.theme.lumo.Lumo;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 public class MainLayout extends AppLayout {
     public MainLayout() {
@@ -27,7 +28,19 @@ public class MainLayout extends AppLayout {
         nav.addItem(new SideNavItem("Encounters", "/encounters"));
         nav.addItem(new SideNavItem("Coding workspace", "/coding"));
         nav.addItem(new SideNavItem("Documents", "/documents"));
-        nav.addItem(new SideNavItem("Administration", "/admin"));
+        if (isSuperAdmin()) {
+            nav.addItem(new SideNavItem("Admin dashboard", "/admin"));
+            nav.addItem(new SideNavItem("User management", "/admin/users"));
+            nav.addItem(new SideNavItem("Organisations", "/admin/organisations"));
+            nav.addItem(new SideNavItem("Facilities", "/admin/facilities"));
+            nav.addItem(new SideNavItem("Audit log", "/admin/audit"));
+        }
         addToDrawer(nav);
+    }
+
+    private boolean isSuperAdmin() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated()
+            && auth.getAuthorities().stream().anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority()));
     }
 }
