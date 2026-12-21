@@ -98,13 +98,13 @@ public class CodingWorkspaceView extends VerticalLayout {
         add(search, result);
 
         if (!truCode.isEnabled()) {
-            Div disabled = new Div(new Strong("TruCode is disabled"),
+            Div disabled = new Div(boldLabel("TruCode is disabled"),
                     new Paragraph("An administrator must configure the approved token endpoint and credentials, then set TRUCODE_ENABLED=true."));
             disabled.addClassName("notice-panel");
             add(disabled);
         }
 
-        Div safety = new Div(new Strong("Coding validation"), new Paragraph(
+        Div safety = new Div(boldLabel("Coding validation"), new Paragraph(
                 "A retrieved description or metadata record is reference information, not a coding recommendation. Validate the code-set release, service date, clinical documentation, sequencing and payer rules before finalizing."));
         safety.addClassName("notice-panel");
         add(safety);
