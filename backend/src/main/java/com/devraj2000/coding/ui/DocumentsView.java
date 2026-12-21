@@ -29,4 +29,10 @@ public class DocumentsView extends VerticalLayout {
         warning.addClassName("notice-panel");
         add(warning);
     }
+
+    private Span boldLabel(String text) {
+        Span label = new Span(text);
+        label.getStyle().set("font-weight", "700");
+        return label;
+    }
 }
