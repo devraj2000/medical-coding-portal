@@ -76,3 +76,7 @@ The implementation roadmap and trust-boundary design are documented in:
 The current OpenAI configuration is `OPENAI_API_KEY` and `OPENAI_MODEL` (default: `gpt-4.1-mini`). Keep the model configurable and verify model access with a synthetic, non-PHI request before enabling the assistant. New agent work should use the Responses API with a bounded server-side tool allow-list. The assistant must not approve or submit codes; human coder review remains mandatory.
 
 **Current implementation gap:** the existing document REST controller keeps its document index in process memory and does not enforce tenant/encounter ownership. The current Vaadin upload is not yet connected to persisted document processing. Complete the tenant-safe persistence, storage, authorisation and RLS gates in Milestone 3 before using real patient data or sending clinical content to an external model.
+
+## Malware scanning
+
+Uploaded documents are encrypted at rest and remain quarantined until the background ClamAV worker receives an explicit clean verdict. See docs/security/malware-scan-workflow.md for local setup, state transitions, and operational controls.
