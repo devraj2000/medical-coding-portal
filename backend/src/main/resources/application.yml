@@ -30,6 +30,8 @@ trucode:
   customer:
     id: ${TRUCODE_CUSTOMER_ID:}
   grant-type: ${TRUCODE_GRANT_TYPE:client_credentials}
+  api:
+    base-url: ${TRUCODE_API_BASE_URL:https://ws.trucode.com/v3}
   auth:
-    # Obtain the exact token URL from TruCode's approved API documentation.
+    # Authentication endpoint/request format must be confirmed with TruCode.
     token-uri: ${TRUCODE_TOKEN_URI:}
