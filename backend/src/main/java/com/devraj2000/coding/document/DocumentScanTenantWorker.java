@@ -20,7 +20,7 @@ public class DocumentScanTenantWorker {
     private final int batchSize;
 
     public DocumentScanTenantWorker(JdbcTemplate jdbc,
-            @Value("\${app.malware-scan.batch-size:5}") int batchSize) {
+            @Value("${app.malware-scan.batch-size:5}") int batchSize) {
         this.jdbc = jdbc;
         this.batchSize = Math.max(1, Math.min(batchSize, 25));
     }
