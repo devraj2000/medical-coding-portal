@@ -5,6 +5,8 @@ ALTER TABLE facility ADD CONSTRAINT uq_facility_tenant_id UNIQUE (tenant_id, id)
 ALTER TABLE encounter ADD COLUMN facility_id UUID;
 ALTER TABLE encounter ADD CONSTRAINT fk_encounter_tenant_facility
     FOREIGN KEY (tenant_id, facility_id) REFERENCES facility (tenant_id, id);
+ALTER TABLE encounter ADD CONSTRAINT uq_encounter_tenant_id_facility
+    UNIQUE (tenant_id, id, facility_id);
 
 ALTER TABLE coding_document
     ADD COLUMN tenant_id UUID REFERENCES tenant(id),
@@ -17,8 +19,9 @@ ALTER TABLE coding_document
 
 ALTER TABLE coding_document
     ADD CONSTRAINT uq_coding_document_tenant_id UNIQUE (tenant_id, id),
-    ADD CONSTRAINT fk_document_tenant_encounter
-      FOREIGN KEY (tenant_id, encounter_id) REFERENCES encounter (tenant_id, id),
+    ADD CONSTRAINT fk_document_tenant_encounter_facility
+      FOREIGN KEY (tenant_id, encounter_id, facility_id)
+      REFERENCES encounter (tenant_id, id, facility_id),
     ADD CONSTRAINT fk_document_tenant_facility
       FOREIGN KEY (tenant_id, facility_id) REFERENCES facility (tenant_id, id),
     ADD CONSTRAINT ck_document_byte_size CHECK (byte_size IS NULL OR byte_size BETWEEN 1 AND 26214400);
@@ -31,8 +34,10 @@ ALTER TABLE coding_suggestion
     ADD CONSTRAINT fk_suggestion_tenant_document
       FOREIGN KEY (tenant_id, document_id) REFERENCES coding_document (tenant_id, id);
 
--- document_page already has a tenant_id. Its legacy rows are retained but RLS-hidden
--- until their parent documents can be mapped safely; new writes must use matching tenant IDs.
+-- NOT VALID preserves legacy pages while enforcing the composite relationship for new writes.
+ALTER TABLE document_page
+    ADD CONSTRAINT fk_document_page_tenant_document
+      FOREIGN KEY (tenant_id, document_id) REFERENCES coding_document (tenant_id, id) NOT VALID;
 
 CREATE TABLE document_audit_event (
     id UUID PRIMARY KEY,
@@ -72,8 +77,20 @@ CREATE POLICY coding_suggestion_tenant_isolation ON coding_suggestion
 ALTER TABLE document_page ENABLE ROW LEVEL SECURITY;
 ALTER TABLE document_page FORCE ROW LEVEL SECURITY;
 CREATE POLICY document_page_tenant_isolation ON document_page
-    USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
-    WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+    USING (
+      tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+      AND EXISTS (
+        SELECT 1 FROM coding_document d
+         WHERE d.id = document_page.document_id AND d.tenant_id = document_page.tenant_id
+      )
+    )
+    WITH CHECK (
+      tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
+      AND EXISTS (
+        SELECT 1 FROM coding_document d
+         WHERE d.id = document_page.document_id AND d.tenant_id = document_page.tenant_id
+      )
+    );
 
 ALTER TABLE document_audit_event ENABLE ROW LEVEL SECURITY;
 ALTER TABLE document_audit_event FORCE ROW LEVEL SECURITY;
