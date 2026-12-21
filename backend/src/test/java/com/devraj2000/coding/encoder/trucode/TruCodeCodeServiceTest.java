@@ -1,6 +1,7 @@
 package com.devraj2000.coding.encoder.trucode;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -16,7 +17,7 @@ class TruCodeCodeServiceTest {
     @Test
     void rejectsCallsWhenIntegrationIsDisabled() {
         TruCodeCodeService service = new TruCodeCodeService(
-                RestClient.builder(), () -> "unused", "https://example.test/v3", "", false);
+                RestClient.builder(), mock(TruCodeAccessTokenProvider.class), "https://example.test/v3", "", false);
 
         assertFalse(service.isEnabled());
         assertThrows(IllegalStateException.class, service::getMetadata);
@@ -27,7 +28,7 @@ class TruCodeCodeServiceTest {
     @Test
     void validatesRequiredCodeAndCodeTypeBeforeCallingVendor() {
         TruCodeCodeService service = new TruCodeCodeService(
-                RestClient.builder(), () -> "unused", "https://example.test/v3", "", true);
+                RestClient.builder(), mock(TruCodeAccessTokenProvider.class), "https://example.test/v3", "", true);
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.getDescription(" ", "ICD10CM_DX", null));
