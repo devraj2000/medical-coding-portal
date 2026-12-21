@@ -30,5 +30,6 @@ trucode:
   customer:
     id: ${TRUCODE_CUSTOMER_ID:}
   grant-type: ${TRUCODE_GRANT_TYPE:client_credentials}
-  api:
-    token: ${TRUCODE_API_TOKEN:}
+  auth:
+    # Obtain the exact token URL from TruCode's approved API documentation.
+    token-uri: ${TRUCODE_TOKEN_URI:}
