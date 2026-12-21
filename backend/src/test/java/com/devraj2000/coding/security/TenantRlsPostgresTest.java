@@ -158,4 +158,51 @@ class TenantRlsPostgresTest {
             }
         }
     }
+
+    @Test
+    void databaseRejectsDirectQuarantineToAvailableTransition() throws Exception {
+        try (Connection runtime = runtimeConnection()) {
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_A);
+            SQLException denied;
+            try (PreparedStatement update = runtime.prepareStatement(
+                    "UPDATE coding_document SET status = 'AVAILABLE' WHERE id = ?")) {
+                update.setObject(1, DOC_A);
+                denied = assertThrows(SQLException.class, update::executeUpdate);
+            }
+            assertEquals("23514", denied.getSQLState());
+            runtime.rollback();
+        }
+    }
+
+    @Test
+    void databaseAllowsAvailableOnlyAfterRecordedCleanScanTransition() throws Exception {
+        try (Connection runtime = runtimeConnection()) {
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_A);
+            try (PreparedStatement claim = runtime.prepareStatement("""
+                    UPDATE coding_document
+                       SET status = 'SCANNING',
+                           scan_attempts = 1,
+                           scan_started_at = now(),
+                           scan_lease_until = now() + interval '10 minutes'
+                     WHERE id = ?
+                    """)) {
+                claim.setObject(1, DOC_A);
+                assertEquals(1, claim.executeUpdate());
+            }
+            try (PreparedStatement release = runtime.prepareStatement("""
+                    UPDATE coding_document
+                       SET status = 'AVAILABLE',
+                           scanned_at = now(),
+                           scan_engine = 'ClamAV',
+                           scan_lease_until = NULL
+                     WHERE id = ?
+                    """)) {
+                release.setObject(1, DOC_A);
+                assertEquals(1, release.executeUpdate());
+            }
+            runtime.commit();
+        }
+    }
 }
