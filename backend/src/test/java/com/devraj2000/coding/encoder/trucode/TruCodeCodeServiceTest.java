@@ -2,6 +2,7 @@ package com.devraj2000.coding.encoder.trucode;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -40,8 +41,10 @@ class TruCodeCodeServiceTest {
     void retrievesDescriptionWithBearerTokenAndOptionalServiceDate() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        TruCodeAccessTokenProvider tokenProvider = mock(TruCodeAccessTokenProvider.class);
+        when(tokenProvider.getAccessToken()).thenReturn("test-token");
         TruCodeCodeService service = new TruCodeCodeService(
-                builder, () -> "test-token", "https://example.test/v3", "", true);
+                builder, tokenProvider, "https://example.test/v3", "", true);
 
         server.expect(requestTo("https://example.test/v3/Code/GetDescription?code=A00.0&code_type=ICD10CM_DX&date=2026-01-15"))
                 .andExpect(method(HttpMethod.GET))
@@ -65,8 +68,10 @@ class TruCodeCodeServiceTest {
     void retrievesMetadataWithBearerToken() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        TruCodeAccessTokenProvider tokenProvider = mock(TruCodeAccessTokenProvider.class);
+        when(tokenProvider.getAccessToken()).thenReturn("metadata-token");
         TruCodeCodeService service = new TruCodeCodeService(
-                builder, () -> "metadata-token", "https://example.test/v3", "", true);
+                builder, tokenProvider, "https://example.test/v3", "", true);
 
         server.expect(requestTo("https://example.test/v3/Code/GetMetadata"))
                 .andExpect(method(HttpMethod.GET))
