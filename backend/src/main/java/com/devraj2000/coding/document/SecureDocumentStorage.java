@@ -15,6 +15,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.UUID;
 
@@ -43,13 +44,19 @@ public class SecureDocumentStorage {
         }
     }
 
-    public String store(UUID documentId, byte[] content) throws IOException {
+    String store(UUID documentId, byte[] content) throws IOException {
         String key = documentId.toString();
         Path target = resolve(key);
-        byte[] encrypted = encrypt(content);
+        byte[] encrypted = encrypt(documentId, content);
         Path temporary = Files.createTempFile(root, ".upload-", ".part");
         try {
             Files.write(temporary, encrypted);
+            try {
+                Files.setPosixFilePermissions(temporary, Set.of(
+                    PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+            } catch (UnsupportedOperationException ignored) {
+                // Temporary files inherit the private directory's NTFS ACL on Windows.
+            }
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException ex) {
@@ -61,21 +68,22 @@ public class SecureDocumentStorage {
         }
     }
 
-    public byte[] read(UUID documentId) throws IOException {
-        return decrypt(Files.readAllBytes(resolve(documentId.toString())));
+    byte[] read(UUID documentId) throws IOException {
+        return decrypt(documentId, Files.readAllBytes(resolve(documentId.toString())));
     }
 
-    public void delete(String storageKey) throws IOException {
+    void delete(String storageKey) throws IOException {
         Files.deleteIfExists(resolve(storageKey));
     }
 
-    private byte[] encrypt(byte[] plaintext) {
+    private byte[] encrypt(UUID documentId, byte[] plaintext) {
         try {
             byte[] nonce = new byte[NONCE_LENGTH];
             random.nextBytes(nonce);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(requireKey(), "AES"),
                 new GCMParameterSpec(128, nonce));
+            cipher.updateAAD(documentId.toString().getBytes(StandardCharsets.UTF_8));
             byte[] ciphertext = cipher.doFinal(plaintext);
             return ByteBuffer.allocate(MAGIC.length + nonce.length + ciphertext.length)
                 .put(MAGIC).put(nonce).put(ciphertext).array();
@@ -84,7 +92,7 @@ public class SecureDocumentStorage {
         }
     }
 
-    private byte[] decrypt(byte[] stored) {
+    private byte[] decrypt(UUID documentId, byte[] stored) {
         try {
             if (stored.length < MAGIC.length + NONCE_LENGTH + 16) {
                 throw new IllegalArgumentException("Invalid encrypted document.");
@@ -102,6 +110,7 @@ public class SecureDocumentStorage {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(requireKey(), "AES"),
                 new GCMParameterSpec(128, nonce));
+            cipher.updateAAD(documentId.toString().getBytes(StandardCharsets.UTF_8));
             return cipher.doFinal(ciphertext);
         } catch (Exception ex) {
             throw new IllegalStateException("Document decryption failed.", ex);
