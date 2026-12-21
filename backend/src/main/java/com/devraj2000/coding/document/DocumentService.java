@@ -6,6 +6,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -60,8 +62,10 @@ public class DocumentService {
         }
 
         Integer assignment = jdbc.queryForObject("""
-            SELECT count(*) FROM user_facility
-             WHERE user_id = ? AND facility_id = ?
+            SELECT count(*)
+              FROM user_facility uf
+              JOIN facility f ON f.id = uf.facility_id
+             WHERE uf.user_id = ? AND uf.facility_id = ? AND f.status = 'ACTIVE'
             """, Integer.class, actor.userId(), encounter.facilityId());
         if (assignment == null || assignment != 1) {
             throw new SecurityException("Encounter access denied.");
@@ -78,25 +82,31 @@ public class DocumentService {
         String hash = HexFormat.of().formatHex(sha256(bytes));
         String storageKey = storage.store(documentId, bytes);
 
-        try {
-            jdbc.update("""
-                INSERT INTO coding_document
-                  (id, tenant_id, encounter_id, facility_id, uploaded_by,
-                   filename, original_filename, content_type, storage_path,
-                   sha256, byte_size, status, extracted_text, quarantined_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUARANTINED', NULL, now())
-                """, documentId, actor.tenantId(), encounterId, encounter.facilityId(),
-                actor.userId(), filename, filename, detectedType, storageKey, hash, bytes.length);
+        // Keep filesystem and database state aligned if any later SQL statement or commit fails.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    try { storage.delete(storageKey); }
+                    catch (IOException ignored) { /* Reconcile orphaned encrypted objects operationally. */ }
+                }
+            }
+        });
 
-            jdbc.update("""
-                INSERT INTO document_audit_event
-                  (id, tenant_id, document_id, actor_user_id, event_type)
-                VALUES (?, ?, ?, ?, 'DOCUMENT_UPLOADED_QUARANTINED')
-                """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
-        } catch (RuntimeException ex) {
-            storage.delete(storageKey);
-            throw ex;
-        }
+        jdbc.update("""
+            INSERT INTO coding_document
+              (id, tenant_id, encounter_id, facility_id, uploaded_by,
+               filename, original_filename, content_type, storage_path,
+               sha256, byte_size, status, extracted_text, quarantined_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUARANTINED', NULL, now())
+            """, documentId, actor.tenantId(), encounterId, encounter.facilityId(),
+            actor.userId(), filename, filename, detectedType, storageKey, hash, bytes.length);
+
+        jdbc.update("""
+            INSERT INTO document_audit_event
+              (id, tenant_id, document_id, actor_user_id, event_type)
+            VALUES (?, ?, ?, ?, 'DOCUMENT_UPLOADED_QUARANTINED')
+            """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
 
         return new DocumentMetadata(documentId, filename, detectedType,
             bytes.length, hash, "QUARANTINED", encounterId);
@@ -106,9 +116,13 @@ public class DocumentService {
     public Map<String, Object> get(UUID documentId) {
         TenantActor actor = establishTenantContext();
         return jdbc.query("""
-            SELECT id, filename, content_type, byte_size, sha256, status, encounter_id, created_at
-              FROM coding_document
-             WHERE id = ?
+            SELECT d.id, d.filename, d.content_type, d.byte_size, d.sha256,
+                   d.status, d.encounter_id, d.created_at
+              FROM coding_document d
+              JOIN user_facility uf ON uf.facility_id = d.facility_id
+                                   AND uf.user_id = ?
+              JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
+             WHERE d.id = ?
             """, rs -> {
                 if (!rs.next()) throw new java.util.NoSuchElementException("Document not found.");
                 return Map.of(
@@ -121,7 +135,7 @@ public class DocumentService {
                     "encounterId", rs.getObject("encounter_id", UUID.class).toString(),
                     "createdAt", rs.getTimestamp("created_at").toInstant().toString()
                 );
-            }, documentId);
+            }, actor.userId(), documentId);
     }
 
     private TenantActor establishTenantContext() {
