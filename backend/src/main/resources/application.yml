@@ -2,37 +2,46 @@ server:
   port: 8080
 spring:
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5433/medical_coding}
-    username: ${DB_USER:coding_app}
-    password: ${DB_PASSWORD:change_me_local_only}
+    url: \${DB_URL:jdbc:postgresql://localhost:5433/medical_coding}
+    username: \${DB_USER:coding_app}
+    password: \${DB_PASSWORD:change_me_local_only}
   jpa:
     hibernate:
       ddl-auto: validate
   flyway:
     enabled: true
-    url: ${DB_MIGRATION_URL:${DB_URL:jdbc:postgresql://localhost:5433/medical_coding}}
-    user: ${DB_MIGRATION_USER:${DB_USER:coding_app}}
-    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD:change_me_local_only}}
+    url: \${DB_MIGRATION_URL:\${DB_URL:jdbc:postgresql://localhost:5433/medical_coding}}
+    user: \${DB_MIGRATION_USER:\${DB_USER:coding_app}}
+    password: \${DB_MIGRATION_PASSWORD:\${DB_PASSWORD:change_me_local_only}}
   servlet:
     multipart:
       max-file-size: 25MB
       max-request-size: 25MB
 app:
-  storage-dir: ${STORAGE_DIR:./data/private-documents}
-  storage-encryption-key: ${DOCUMENT_STORAGE_ENCRYPTION_KEY:}
-  openai-key: ${OPENAI_API_KEY:}
-  openai-model: ${OPENAI_MODEL:gpt-4.1-mini}
+  storage-dir: \${STORAGE_DIR:./data/private-documents}
+  storage-encryption-key: \${DOCUMENT_STORAGE_ENCRYPTION_KEY:}
+  malware-scan:
+    enabled: \${MALWARE_SCAN_ENABLED:true}
+    host: \${MALWARE_SCANNER_HOST:127.0.0.1}
+    port: \${MALWARE_SCANNER_PORT:3310}
+    connect-timeout-ms: \${MALWARE_SCANNER_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: \${MALWARE_SCANNER_READ_TIMEOUT_MS:30000}
+    poll-interval-ms: \${MALWARE_SCAN_POLL_INTERVAL_MS:5000}
+    batch-size: \${MALWARE_SCAN_BATCH_SIZE:5}
+    max-tenants-per-poll: \${MALWARE_SCAN_MAX_TENANTS_PER_POLL:100}
+  openai-key: \${OPENAI_API_KEY:}
+  openai-model: \${OPENAI_MODEL:gpt-4.1-mini}
 
 # TruCode integration settings. Credentials remain server-side.
 trucode:
-  enabled: ${TRUCODE_ENABLED:false}
+  enabled: \${TRUCODE_ENABLED:false}
   client:
-    id: ${TRUCODE_CLIENT_ID:}
-    secret: ${TRUCODE_CLIENT_SECRET:}
+    id: \${TRUCODE_CLIENT_ID:}
+    secret: \${TRUCODE_CLIENT_SECRET:}
   customer:
-    id: ${TRUCODE_CUSTOMER_ID:}
-  grant-type: ${TRUCODE_GRANT_TYPE:client_credentials}
+    id: \${TRUCODE_CUSTOMER_ID:}
+  grant-type: \${TRUCODE_GRANT_TYPE:client_credentials}
   api:
-    base-url: ${TRUCODE_API_BASE_URL:https://ws.trucode.com/v3}
+    base-url: \${TRUCODE_API_BASE_URL:https://ws.trucode.com/v3}
   auth:
-    token-uri: ${TRUCODE_TOKEN_URI:}
+    token-uri: \${TRUCODE_TOKEN_URI:}
