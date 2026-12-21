@@ -30,7 +30,7 @@ public class DashboardView extends VerticalLayout {
         Paragraph activity = new Paragraph("Start with an encounter, review its clinical documents, then validate every code against authoritative references before submission.");
         activity.addClassName("panel-copy");
         add(activityTitle, activity);
-        Div notice = new Div(new Strong("Clinical safety notice"), new Paragraph("AI-generated coding candidates are decision support only. A qualified coder must validate code selection, documentation support, sequencing and applicable payer rules."));
+        Div notice = new Div(boldLabel("Clinical safety notice"), new Paragraph("AI-generated coding candidates are decision support only. A qualified coder must validate code selection, documentation support, sequencing and applicable payer rules."));
         notice.addClassName("notice-panel");
         add(notice);
     }
