@@ -22,4 +22,6 @@ jobs:
           java-version: "21"
           cache: maven
       - name: Verify Maven project
+        env:
+          DOCKER_API_VERSION: "1.44"
         run: mvn --batch-mode --no-transfer-progress clean verify
