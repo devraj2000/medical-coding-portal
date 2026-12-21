@@ -9,7 +9,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.util.UriBuilder;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Client for the documented TruCode v3 Code/GetMetadata and Code/GetDescription
@@ -63,16 +63,14 @@ public class TruCodeCodeService {
         }
 
         return restClient.get()
-                .uri(uriBuilder -> {
-                    UriBuilder uri = uriBuilder
-                            .path(baseUrl + "/Code/GetDescription")
-                            .queryParam("code", code)
-                            .queryParam("code_type", codeType);
-                    if (serviceDate != null) {
-                        uri.queryParam("date", serviceDate);
-                    }
-                    return uri.build();
-                })
+                .uri(UriComponentsBuilder.fromUriString(baseUrl)
+                        .path("/Code/GetDescription")
+                        .queryParam("code", code)
+                        .queryParam("code_type", codeType)
+                        .queryParamIfPresent("date", java.util.Optional.ofNullable(serviceDate))
+                        .build()
+                        .encode()
+                        .toUri())
                 .headers(this::applyAuth)
                 .accept(MediaType.APPLICATION_JSON)
                 .retrieve()
