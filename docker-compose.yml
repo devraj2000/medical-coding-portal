@@ -1,0 +1,11 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: medical_coding
+      POSTGRES_USER: coding_app
+      POSTGRES_PASSWORD: change_me_local_only
+    ports: ["5433:5432"]
+    volumes: [coding_pgdata:/var/lib/postgresql/data]
+volumes:
+  coding_pgdata:
