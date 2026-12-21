@@ -65,3 +65,14 @@ The coding workspace is wired to the Spring service for the documented v3 `GET /
 ## Safety
 
 A retrieved code description is reference information, not a coding recommendation. A qualified coder must validate every code, evidence statement, sequencing decision and applicable rule. Ensure required CPT/HCPCS and other content licences are in place.
+
+## Milestones 3 and 4 — Document Intelligence and AI Coding Agent
+
+The implementation roadmap and trust-boundary design are documented in:
+
+- [Milestone 3 and 4 implementation plan](docs/implementation/milestone-3-4-plan.md)
+- [AI Coding Agent architecture](docs/architecture/ai-coding-agent.md)
+
+The current OpenAI configuration is `OPENAI_API_KEY` and `OPENAI_MODEL` (default: `gpt-4.1-mini`). Keep the model configurable and verify model access with a synthetic, non-PHI request before enabling the assistant. New agent work should use the Responses API with a bounded server-side tool allow-list. The assistant must not approve or submit codes; human coder review remains mandatory.
+
+**Current implementation gap:** the existing document REST controller keeps its document index in process memory and does not enforce tenant/encounter ownership. The current Vaadin upload is not yet connected to persisted document processing. Complete the tenant-safe persistence, storage, authorisation and RLS gates in Milestone 3 before using real patient data or sending clinical content to an external model.
