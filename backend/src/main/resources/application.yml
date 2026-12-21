@@ -10,12 +10,16 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    url: ${DB_MIGRATION_URL:${DB_URL:jdbc:postgresql://localhost:5433/medical_coding}}
+    user: ${DB_MIGRATION_USER:${DB_USER:coding_app}}
+    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD:change_me_local_only}}
   servlet:
     multipart:
       max-file-size: 25MB
       max-request-size: 25MB
 app:
   storage-dir: ${STORAGE_DIR:./data/private-documents}
+  storage-encryption-key: ${DOCUMENT_STORAGE_ENCRYPTION_KEY:}
   openai-key: ${OPENAI_API_KEY:}
   openai-model: ${OPENAI_MODEL:gpt-4.1-mini}
 
