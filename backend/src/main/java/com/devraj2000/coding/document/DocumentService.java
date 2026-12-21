@@ -2,6 +2,7 @@ package com.devraj2000.coding.document;
 
 import org.apache.tika.Tika;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -18,6 +19,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+@PreAuthorize("hasAnyRole('CODER', 'REVIEWER')")
 public class DocumentService {
     private static final long MAX_BYTES = 25L * 1024 * 1024;
     private static final Set<String> ALLOWED_TYPES = Set.of(
