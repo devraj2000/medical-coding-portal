@@ -10,18 +10,20 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    url: ${DB_MIGRATION_URL:${DB_URL:jdbc:postgresql://localhost:5433/medical_coding}}
+    user: ${DB_MIGRATION_USER:${DB_USER:coding_app}}
+    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD:change_me_local_only}}
   servlet:
     multipart:
       max-file-size: 25MB
       max-request-size: 25MB
 app:
-  storage-dir: ${STORAGE_DIR:./data/uploads}
+  storage-dir: ${STORAGE_DIR:./data/private-documents}
+  storage-encryption-key: ${DOCUMENT_STORAGE_ENCRYPTION_KEY:}
   openai-key: ${OPENAI_API_KEY:}
   openai-model: ${OPENAI_MODEL:gpt-4.1-mini}
 
-# TruCode integration settings.
-# Supply credentials through environment variables or a secret manager.
-# Never commit live credentials or bearer tokens to source control.
+# TruCode integration settings. Credentials remain server-side.
 trucode:
   enabled: ${TRUCODE_ENABLED:false}
   client:
@@ -33,5 +35,4 @@ trucode:
   api:
     base-url: ${TRUCODE_API_BASE_URL:https://ws.trucode.com/v3}
   auth:
-    # Authentication endpoint/request format must be confirmed with TruCode.
     token-uri: ${TRUCODE_TOKEN_URI:}

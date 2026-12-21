@@ -1,0 +1,161 @@
+package com.devraj2000.coding.security;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Testcontainers(disabledWithoutDocker = true)
+class TenantRlsPostgresTest {
+    private static final String RUNTIME_PASSWORD = "runtime-test-password";
+    private static final UUID TENANT_A = UUID.fromString("10000000-0000-4000-8000-000000000001");
+    private static final UUID TENANT_B = UUID.fromString("10000000-0000-4000-8000-000000000002");
+    private static final UUID USER_A = UUID.fromString("20000000-0000-4000-8000-000000000001");
+    private static final UUID USER_B = UUID.fromString("20000000-0000-4000-8000-000000000002");
+    private static final UUID FACILITY_A = UUID.fromString("30000000-0000-4000-8000-000000000001");
+    private static final UUID FACILITY_B = UUID.fromString("30000000-0000-4000-8000-000000000002");
+    private static final UUID ENCOUNTER_A = UUID.fromString("40000000-0000-4000-8000-000000000001");
+    private static final UUID ENCOUNTER_B = UUID.fromString("40000000-0000-4000-8000-000000000002");
+    private static final UUID DOC_A = UUID.fromString("50000000-0000-4000-8000-000000000001");
+    private static final UUID DOC_B = UUID.fromString("50000000-0000-4000-8000-000000000002");
+
+    @Container
+    static final PostgreSQLContainer<?> postgres =
+        new PostgreSQLContainer<>("postgres:16-alpine")
+            .withDatabaseName("medical_coding")
+            .withUsername("migration_owner")
+            .withPassword("migration-password");
+
+    @BeforeAll
+    static void migrateAndSeed() throws Exception {
+        Flyway.configure()
+            .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+            .locations("classpath:db/migration")
+            .load().migrate();
+
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             Statement statement = admin.createStatement()) {
+            statement.execute("CREATE ROLE coding_runtime LOGIN PASSWORD '" + RUNTIME_PASSWORD
+                + "' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS");
+            statement.execute("GRANT CONNECT ON DATABASE medical_coding TO coding_runtime");
+            statement.execute("GRANT USAGE ON SCHEMA public TO coding_runtime");
+            statement.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO coding_runtime");
+            seed(admin);
+        }
+    }
+
+    private static void seed(Connection admin) throws SQLException {
+        try (PreparedStatement tenant = admin.prepareStatement(
+                "INSERT INTO tenant (id, name, status) VALUES (?, ?, 'ACTIVE')")) {
+            tenant.setObject(1, TENANT_A); tenant.setString(2, "Tenant A"); tenant.executeUpdate();
+            tenant.setObject(1, TENANT_B); tenant.setString(2, "Tenant B"); tenant.executeUpdate();
+        }
+        try (PreparedStatement facility = admin.prepareStatement(
+                "INSERT INTO facility (id, tenant_id, name, status) VALUES (?, ?, ?, 'ACTIVE')")) {
+            facility.setObject(1, FACILITY_A); facility.setObject(2, TENANT_A); facility.setString(3, "Facility A"); facility.executeUpdate();
+            facility.setObject(1, FACILITY_B); facility.setObject(2, TENANT_B); facility.setString(3, "Facility B"); facility.executeUpdate();
+        }
+        try (PreparedStatement user = admin.prepareStatement("""
+                INSERT INTO app_user (id, tenant_id, external_subject, email, status)
+                VALUES (?, ?, ?, ?, 'ACTIVE')
+                """)) {
+            user.setObject(1, USER_A); user.setObject(2, TENANT_A); user.setString(3, "a"); user.setString(4, "a@example.test"); user.executeUpdate();
+            user.setObject(1, USER_B); user.setObject(2, TENANT_B); user.setString(3, "b"); user.setString(4, "b@example.test"); user.executeUpdate();
+        }
+        try (PreparedStatement encounter = admin.prepareStatement("""
+                INSERT INTO encounter (id, tenant_id, patient_ref, encounter_type, status, facility_id)
+                VALUES (?, ?, ?, 'OUTPATIENT', 'OPEN', ?)
+                """)) {
+            encounter.setObject(1, ENCOUNTER_A); encounter.setObject(2, TENANT_A); encounter.setString(3, "synthetic-a"); encounter.setObject(4, FACILITY_A); encounter.executeUpdate();
+            encounter.setObject(1, ENCOUNTER_B); encounter.setObject(2, TENANT_B); encounter.setString(3, "synthetic-b"); encounter.setObject(4, FACILITY_B); encounter.executeUpdate();
+        }
+        try (PreparedStatement document = admin.prepareStatement("""
+                INSERT INTO coding_document
+                  (id, tenant_id, encounter_id, facility_id, uploaded_by, filename,
+                   original_filename, content_type, storage_path, sha256, byte_size,
+                   status, quarantined_at)
+                VALUES (?, ?, ?, ?, ?, 'synthetic.pdf', 'synthetic.pdf',
+                        'application/pdf', ?, ?, 10, 'QUARANTINED', now())
+                """)) {
+            document.setObject(1, DOC_A); document.setObject(2, TENANT_A); document.setObject(3, ENCOUNTER_A);
+            document.setObject(4, FACILITY_A); document.setObject(5, USER_A); document.setString(6, DOC_A.toString());
+            document.setString(7, "a".repeat(64)); document.executeUpdate();
+            document.setObject(1, DOC_B); document.setObject(2, TENANT_B); document.setObject(3, ENCOUNTER_B);
+            document.setObject(4, FACILITY_B); document.setObject(5, USER_B); document.setString(6, DOC_B.toString());
+            document.setString(7, "b".repeat(64)); document.executeUpdate();
+        }
+    }
+
+    private Connection runtimeConnection() throws SQLException {
+        return DriverManager.getConnection(postgres.getJdbcUrl(), "coding_runtime", RUNTIME_PASSWORD);
+    }
+
+    private void setTenant(Connection connection, UUID tenantId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT set_config('app.tenant_id', ?, true)")) {
+            statement.setString(1, tenantId.toString());
+            statement.execute();
+        }
+    }
+
+    private int documentCount(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT count(*) FROM coding_document")) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
+    @Test
+    void tenantContextFiltersRowsAndResetsAtTransactionEnd() throws Exception {
+        try (Connection runtime = runtimeConnection()) {
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_A);
+            assertEquals(1, documentCount(runtime));
+            runtime.commit();
+
+            // set_config(..., true) is transaction-local; a pooled connection cannot leak tenant A.
+            assertEquals(0, documentCount(runtime));
+            runtime.rollback();
+        }
+    }
+
+    @Test
+    void tenantCannotInsertAnotherTenantsDocument() throws Exception {
+        try (Connection runtime = runtimeConnection()) {
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_A);
+            try (PreparedStatement insert = runtime.prepareStatement("""
+                    INSERT INTO coding_document
+                      (id, tenant_id, encounter_id, facility_id, uploaded_by, filename,
+                       content_type, storage_path, sha256, status)
+                    VALUES (?, ?, ?, ?, ?, 'forbidden.pdf', 'application/pdf', ?, ?, 'QUARANTINED')
+                    """)) {
+                insert.setObject(1, UUID.randomUUID());
+                insert.setObject(2, TENANT_B);
+                insert.setObject(3, ENCOUNTER_B);
+                insert.setObject(4, FACILITY_B);
+                insert.setObject(5, USER_B);
+                insert.setString(6, UUID.randomUUID().toString());
+                insert.setString(7, "c".repeat(64));
+                SQLException denied = assertThrows(SQLException.class, insert::executeUpdate);
+                assertEquals("42501", denied.getSQLState());
+            } finally {
+                runtime.rollback();
+            }
+        }
+    }
+}
