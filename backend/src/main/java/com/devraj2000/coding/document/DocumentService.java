@@ -1,0 +1,162 @@
+package com.devraj2000.coding.document;
+
+import org.apache.tika.Tika;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+public class DocumentService {
+    private static final long MAX_BYTES = 25L * 1024 * 1024;
+    private static final Set<String> ALLOWED_TYPES = Set.of(
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "image/png", "image/jpeg", "image/tiff"
+    );
+
+    private final JdbcTemplate jdbc;
+    private final SecureDocumentStorage storage;
+    private final Tika tika = new Tika();
+
+    public DocumentService(JdbcTemplate jdbc, SecureDocumentStorage storage) {
+        this.jdbc = jdbc;
+        this.storage = storage;
+    }
+
+    public record DocumentMetadata(UUID id, String filename, String contentType,
+                                   long byteSize, String sha256, String status,
+                                   UUID encounterId) {}
+
+    @Transactional
+    public DocumentMetadata upload(UUID encounterId, MultipartFile file) throws IOException {
+        if (encounterId == null) throw new IllegalArgumentException("An encounter is required.");
+        if (file == null || file.isEmpty() || file.getSize() > MAX_BYTES) {
+            throw new IllegalArgumentException("File must be between 1 byte and 25 MB.");
+        }
+
+        TenantActor actor = establishTenantContext();
+        EncounterScope encounter = jdbc.query("""
+            SELECT e.tenant_id, e.facility_id
+              FROM encounter e
+             WHERE e.id = ?
+            """, rs -> rs.next()
+                ? new EncounterScope(rs.getObject("tenant_id", UUID.class),
+                    rs.getObject("facility_id", UUID.class))
+                : null, encounterId);
+
+        if (encounter == null || !actor.tenantId().equals(encounter.tenantId())
+                || encounter.facilityId() == null) {
+            throw new SecurityException("Encounter access denied.");
+        }
+
+        Integer assignment = jdbc.queryForObject("""
+            SELECT count(*) FROM user_facility
+             WHERE user_id = ? AND facility_id = ?
+            """, Integer.class, actor.userId(), encounter.facilityId());
+        if (assignment == null || assignment != 1) {
+            throw new SecurityException("Encounter access denied.");
+        }
+
+        byte[] bytes = file.getBytes();
+        String detectedType = tika.detect(bytes);
+        if (!ALLOWED_TYPES.contains(detectedType)) {
+            throw new IllegalArgumentException("Unsupported document format.");
+        }
+
+        UUID documentId = UUID.randomUUID();
+        String filename = safeFilename(file.getOriginalFilename());
+        String hash = HexFormat.of().formatHex(sha256(bytes));
+        String storageKey = storage.store(documentId, bytes);
+
+        try {
+            jdbc.update("""
+                INSERT INTO coding_document
+                  (id, tenant_id, encounter_id, facility_id, uploaded_by,
+                   filename, original_filename, content_type, storage_path,
+                   sha256, byte_size, status, extracted_text, quarantined_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUARANTINED', NULL, now())
+                """, documentId, actor.tenantId(), encounterId, encounter.facilityId(),
+                actor.userId(), filename, filename, detectedType, storageKey, hash, bytes.length);
+
+            jdbc.update("""
+                INSERT INTO document_audit_event
+                  (id, tenant_id, document_id, actor_user_id, event_type)
+                VALUES (?, ?, ?, ?, 'DOCUMENT_UPLOADED_QUARANTINED')
+                """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
+        } catch (RuntimeException ex) {
+            storage.delete(storageKey);
+            throw ex;
+        }
+
+        return new DocumentMetadata(documentId, filename, detectedType,
+            bytes.length, hash, "QUARANTINED", encounterId);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> get(UUID documentId) {
+        TenantActor actor = establishTenantContext();
+        return jdbc.query("""
+            SELECT id, filename, content_type, byte_size, sha256, status, encounter_id, created_at
+              FROM coding_document
+             WHERE id = ?
+            """, rs -> {
+                if (!rs.next()) throw new java.util.NoSuchElementException("Document not found.");
+                return Map.of(
+                    "id", rs.getObject("id", UUID.class).toString(),
+                    "filename", rs.getString("filename"),
+                    "contentType", rs.getString("content_type"),
+                    "byteSize", rs.getLong("byte_size"),
+                    "sha256", rs.getString("sha256"),
+                    "status", rs.getString("status"),
+                    "encounterId", rs.getObject("encounter_id", UUID.class).toString(),
+                    "createdAt", rs.getTimestamp("created_at").toInstant().toString()
+                );
+            }, documentId);
+    }
+
+    private TenantActor establishTenantContext() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new SecurityException("Authentication required.");
+        }
+        TenantActor actor = jdbc.query("""
+            SELECT u.id, u.tenant_id
+              FROM app_user u
+             WHERE lower(u.email) = lower(?) AND u.status = 'ACTIVE'
+            """, rs -> rs.next()
+                ? new TenantActor(rs.getObject("id", UUID.class),
+                    rs.getObject("tenant_id", UUID.class))
+                : null, authentication.getName());
+        if (actor == null || actor.tenantId() == null) {
+            throw new SecurityException("Tenant-scoped user access required.");
+        }
+        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)",
+            String.class, actor.tenantId().toString());
+        return actor;
+    }
+
+    private static String safeFilename(String original) {
+        String name = original == null ? "upload" : original
+            .replaceAll("[\\\\/\\p{Cntrl}]", "_").trim();
+        if (name.isBlank()) name = "upload";
+        return name.length() > 255 ? name.substring(name.length() - 255) : name;
+    }
+
+    private static byte[] sha256(byte[] bytes) {
+        try { return MessageDigest.getInstance("SHA-256").digest(bytes); }
+        catch (Exception ex) { throw new IllegalStateException("SHA-256 unavailable", ex); }
+    }
+
+    private record TenantActor(UUID userId, UUID tenantId) {}
+    private record EncounterScope(UUID tenantId, UUID facilityId) {}
+}
