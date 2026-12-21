@@ -8,6 +8,7 @@ import com.vaadin.flow.component.sidenav.SideNav;
 import com.vaadin.flow.component.sidenav.SideNavItem;
 import com.vaadin.flow.theme.lumo.Lumo;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
+import com.vaadin.flow.component.orderedlayout.FlexComponent;
 
 public class MainLayout extends AppLayout {
     public MainLayout() {
@@ -17,7 +18,7 @@ public class MainLayout extends AppLayout {
         Span subtitle = new Span("CODING WORKSPACE");
         subtitle.addClassName("brand-caption");
         HorizontalLayout header = new HorizontalLayout(new DrawerToggle(), brand, subtitle);
-        header.setDefaultVerticalComponentAlignment(Alignment.CENTER);
+        header.setDefaultVerticalComponentAlignment(FlexComponent.Alignment.CENTER);
         header.addClassName("app-header");
         addToNavbar(header);
 
