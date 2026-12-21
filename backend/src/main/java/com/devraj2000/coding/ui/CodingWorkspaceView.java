@@ -139,4 +139,10 @@ public class CodingWorkspaceView extends VerticalLayout {
         Object value = response.get(key);
         return value == null || value.toString().isBlank() ? fallback : value.toString();
     }
+
+    private Span boldLabel(String text) {
+        Span label = new Span(text);
+        label.getStyle().set("font-weight", "700");
+        return label;
+    }
 }
