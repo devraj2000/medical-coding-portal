@@ -1,0 +1,56 @@
+openapi: 3.1.0
+info:
+  title: Medical Coding Portal API
+  version: 1.0.0-draft
+servers:
+  - url: /api/v1
+paths:
+  /encounters:
+    post:
+      summary: Create encounter
+      responses:
+        '201': { description: Created }
+  /encounters/{encounterId}/documents:
+    post:
+      summary: Upload document for scanning and extraction
+      parameters:
+        - in: path
+          name: encounterId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '202': { description: Accepted }
+  /encounters/{encounterId}/coding-runs:
+    post:
+      summary: Start asynchronous coding workflow
+      responses:
+        '202': { description: Queued; returns codingRunId }
+  /coding-runs/{codingRunId}:
+    get:
+      summary: Get coding workflow status
+      responses:
+        '200': { description: Status and progress }
+  /encounters/{encounterId}/recommendations:
+    get:
+      summary: List candidates, evidence and validation
+      responses:
+        '200': { description: Recommendations }
+  /recommendations/{recommendationId}/decisions:
+    post:
+      summary: Record human coder decision
+      responses:
+        '201': { description: Decision recorded }
+  /encounters/{encounterId}/research:
+    post:
+      summary: Retrieve source-backed coding references
+      responses:
+        '200': { description: References and citations }
