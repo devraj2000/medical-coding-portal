@@ -12,7 +12,6 @@ import java.net.URI;
 import java.time.Duration;
 import com.fasterxml.jackson.databind.*;
 @RestController @RequestMapping("/api/documents")
-@CrossOrigin(origins="http://localhost:5173")
 public class DocumentController {
  private final Tika tika=new Tika(); private final ObjectMapper json=new ObjectMapper();
  @Value("${app.storage-dir}") String storage;
