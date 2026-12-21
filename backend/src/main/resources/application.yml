@@ -18,3 +18,17 @@ app:
   storage-dir: ${STORAGE_DIR:./data/uploads}
   openai-key: ${OPENAI_API_KEY:}
   openai-model: ${OPENAI_MODEL:gpt-4.1-mini}
+
+# TruCode integration settings.
+# Supply credentials through environment variables or a secret manager.
+# Never commit live credentials or bearer tokens to source control.
+trucode:
+  enabled: ${TRUCODE_ENABLED:false}
+  client:
+    id: ${TRUCODE_CLIENT_ID:}
+    secret: ${TRUCODE_CLIENT_SECRET:}
+  customer:
+    id: ${TRUCODE_CUSTOMER_ID:}
+  grant-type: ${TRUCODE_GRANT_TYPE:client_credentials}
+  api:
+    token: ${TRUCODE_API_TOKEN:}
