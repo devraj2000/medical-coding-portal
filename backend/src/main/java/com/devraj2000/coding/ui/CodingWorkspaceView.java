@@ -34,7 +34,8 @@ public class CodingWorkspaceView extends VerticalLayout {
         Div result = new Div(resultTitle, shortDescription, mediumDescription, resultMeta);
         result.addClassName("notice-panel");
 
-        Button lookup = new Button("Look up description", event -> {
+        Button lookup = new Button("Look up description");
+        lookup.addClickListener(event -> {
             lookup.setEnabled(false);
             try {
                 Map<String, Object> response = truCode.getDescription(code.getValue(), type.getValue(), null);
