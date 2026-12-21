@@ -1,5 +1,7 @@
 package com.devraj2000.coding.encoder.api;
 
+import static com.devraj2000.coding.encoder.api.EncoderContracts.*;
+
 import java.util.Optional;
 
 /** Vendor-neutral boundary; implement only contract-confirmed capabilities. */

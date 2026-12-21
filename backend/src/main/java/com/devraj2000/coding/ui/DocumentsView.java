@@ -25,8 +25,14 @@ public class DocumentsView extends VerticalLayout {
             add(new Paragraph("Received " + event.getFileName() + ". Document persistence and extraction workflow will be connected in the next UI integration increment."));
         });
         add(upload);
-        Div warning = new Div(new Strong("PHI handling"), new Paragraph("Do not upload real patient information until authentication, tenant authorization, malware scanning, encryption, retention and audit controls are implemented and validated."));
+        Div warning = new Div(boldLabel("PHI handling"), new Paragraph("Do not upload real patient information until authentication, tenant authorization, malware scanning, encryption, retention and audit controls are implemented and validated."));
         warning.addClassName("notice-panel");
         add(warning);
+    }
+
+    private Span boldLabel(String text) {
+        Span label = new Span(text);
+        label.getStyle().set("font-weight", "700");
+        return label;
     }
 }
