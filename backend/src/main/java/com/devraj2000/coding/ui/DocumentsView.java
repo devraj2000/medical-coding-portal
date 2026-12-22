@@ -18,7 +18,6 @@ import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 
 import java.io.IOException;
-import java.util.UUID;
 
 @Route(value = "documents", layout = MainLayout.class)
 @PageTitle("Documents | MedCode")
@@ -64,8 +63,8 @@ public class DocumentsView extends VerticalLayout {
                     5000, Notification.Position.MIDDLE);
                 refreshDocuments();
             } catch (IOException | RuntimeException ex) {
-                Notification.show("Upload failed: " + safeMessage(ex), 5000,
-                    Notification.Position.MIDDLE);
+                Notification.show("Upload failed. Verify the selected encounter and supported file type, then retry.",
+                    5000, Notification.Position.MIDDLE);
             }
         });
         upload.addFileRejectedListener(event ->
@@ -91,6 +90,8 @@ public class DocumentsView extends VerticalLayout {
             .setHeader("Size").setAutoWidth(true);
         grid.addComponentColumn(document -> statusBadge(document.status()))
             .setHeader("Scan status").setAutoWidth(true);
+        grid.addColumn(document -> document.scanError() == null ? "—" : document.scanError())
+            .setHeader("Scan details").setAutoWidth(true);
         grid.setWidthFull();
         grid.setAllRowsVisible(true);
     }
@@ -115,12 +116,5 @@ public class DocumentsView extends VerticalLayout {
         return bytes < 1024 * 1024
             ? String.format("%.1f KB", bytes / 1024.0)
             : String.format("%.1f MB", bytes / (1024.0 * 1024.0));
-    }
-
-    private static String safeMessage(Exception ex) {
-        String message = ex.getMessage();
-        return message == null || message.isBlank()
-            ? "Please verify the file and try again."
-            : message;
     }
 }
