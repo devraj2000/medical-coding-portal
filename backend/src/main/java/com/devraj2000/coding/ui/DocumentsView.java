@@ -1,38 +1,126 @@
 package com.devraj2000.coding.ui;
 
-import com.vaadin.flow.component.html.*;
+import com.devraj2000.coding.document.DocumentService;
+import com.devraj2000.coding.document.DocumentService.DocumentMetadata;
+import com.devraj2000.coding.document.DocumentService.EncounterOption;
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.combobox.ComboBox;
+import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.H2;
+import com.vaadin.flow.component.html.Paragraph;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.upload.Upload;
 import com.vaadin.flow.component.upload.receivers.MemoryBuffer;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 
+import java.io.IOException;
+import java.util.UUID;
+
 @Route(value = "documents", layout = MainLayout.class)
 @PageTitle("Documents | MedCode")
 public class DocumentsView extends VerticalLayout {
-    public DocumentsView() {
+    private final DocumentService documents;
+    private final ComboBox<EncounterOption> encounter = new ComboBox<>("Encounter");
+    private final Grid<DocumentMetadata> grid = new Grid<>(DocumentMetadata.class, false);
+    private final MemoryBuffer buffer = new MemoryBuffer();
+    private final Upload upload = new Upload(buffer);
+
+    public DocumentsView(DocumentService documents) {
+        this.documents = documents;
         addClassName("page");
+        setSizeFull();
+
         add(new Span("RECORDS / DOCUMENTS"), new H2("Clinical documents"),
-            new Paragraph("Upload PDF, DOCX or supported image records for extraction and review."));
-        MemoryBuffer buffer = new MemoryBuffer();
-        Upload upload = new Upload(buffer);
+            new Paragraph("Upload PDF, DOCX or supported image records. Every upload enters quarantine and is scanned before it can become available."));
+
+        encounter.setWidth("min(100%, 32rem)");
+        encounter.setItemLabelGenerator(option -> "Encounter " + option.id());
+        encounter.setItems(documents.listAccessibleEncounters());
+        encounter.setPlaceholder("Select an encounter");
+        encounter.addValueChangeListener(event -> upload.setEnabled(event.getValue() != null));
+
         upload.setAcceptedFileTypes("application/pdf",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "image/png", "image/jpeg", "image/tiff");
         upload.setMaxFileSize(25 * 1024 * 1024);
         upload.setDropAllowed(true);
+        upload.setEnabled(false);
+        upload.setUploadButton(new Button("Upload document"));
         upload.addSucceededListener(event -> {
-            add(new Paragraph("Received " + event.getFileName() + ". Document persistence and extraction workflow will be connected in the next UI integration increment."));
+            EncounterOption selected = encounter.getValue();
+            if (selected == null) {
+                Notification.show("Select an encounter before uploading.", 4000,
+                    Notification.Position.MIDDLE);
+                return;
+            }
+            try {
+                byte[] content = buffer.getInputStream().readAllBytes();
+                documents.upload(selected.id(), event.getFileName(), content);
+                Notification.show("Document uploaded. It is quarantined pending malware scanning.",
+                    5000, Notification.Position.MIDDLE);
+                refreshDocuments();
+            } catch (IOException | RuntimeException ex) {
+                Notification.show("Upload failed: " + safeMessage(ex), 5000,
+                    Notification.Position.MIDDLE);
+            }
         });
-        add(upload);
-        Div warning = new Div(boldLabel("PHI handling"), new Paragraph("Do not upload real patient information until authentication, tenant authorization, malware scanning, encryption, retention and audit controls are implemented and validated."));
-        warning.addClassName("notice-panel");
-        add(warning);
+        upload.addFileRejectedListener(event ->
+            Notification.show("Upload rejected: " + event.getErrorMessage(), 5000,
+                Notification.Position.MIDDLE));
+
+        configureGrid();
+        Button refresh = new Button("Refresh status", event -> refreshDocuments());
+        Div guidance = new Div(new Span("Security control"),
+            new Paragraph("Only documents marked AVAILABLE after a clean malware scan may be accessed by downstream workflows. This screen intentionally provides no manual release or download action."));
+        guidance.addClassName("notice-panel");
+
+        add(encounter, upload, refresh, grid, guidance);
+        refreshDocuments();
     }
 
-    private Span boldLabel(String text) {
-        Span label = new Span(text);
-        label.getStyle().set("font-weight", "700");
-        return label;
+    private void configureGrid() {
+        grid.addColumn(DocumentMetadata::filename).setHeader("Document").setAutoWidth(true);
+        grid.addColumn(document -> document.encounterId().toString())
+            .setHeader("Encounter").setAutoWidth(true);
+        grid.addColumn(DocumentMetadata::contentType).setHeader("Detected type").setAutoWidth(true);
+        grid.addColumn(document -> formatBytes(document.byteSize()))
+            .setHeader("Size").setAutoWidth(true);
+        grid.addComponentColumn(document -> statusBadge(document.status()))
+            .setHeader("Scan status").setAutoWidth(true);
+        grid.setWidthFull();
+        grid.setAllRowsVisible(true);
+    }
+
+    private Span statusBadge(String status) {
+        Span badge = new Span(status);
+        badge.getElement().getThemeList().add("badge");
+        if ("AVAILABLE".equals(status)) badge.getElement().getThemeList().add("success");
+        else if ("REJECTED".equals(status) || "SCAN_FAILED".equals(status)) {
+            badge.getElement().getThemeList().add("error");
+        } else {
+            badge.getElement().getThemeList().add("contrast");
+        }
+        return badge;
+    }
+
+    private void refreshDocuments() {
+        grid.setItems(documents.listForCurrentUser());
+    }
+
+    private static String formatBytes(long bytes) {
+        return bytes < 1024 * 1024
+            ? String.format("%.1f KB", bytes / 1024.0)
+            : String.format("%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    private static String safeMessage(Exception ex) {
+        String message = ex.getMessage();
+        return message == null || message.isBlank()
+            ? "Please verify the file and try again."
+            : message;
     }
 }
