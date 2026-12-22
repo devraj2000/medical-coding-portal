@@ -40,7 +40,7 @@ public class DocumentService {
 
     public record DocumentMetadata(UUID id, String filename, String contentType,
                                    long byteSize, String sha256, String status,
-                                   UUID encounterId) {}
+                                   UUID encounterId, String scanError) {}
     public record EncounterOption(UUID id) {}
 
     @Transactional
@@ -119,7 +119,7 @@ public class DocumentService {
             """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
 
         return new DocumentMetadata(documentId, filename, detectedType,
-            bytes.length, hash, "QUARANTINED", encounterId);
+            bytes.length, hash, "QUARANTINED", encounterId, null);
     }
 
     @Transactional(readOnly = true)
@@ -142,7 +142,7 @@ public class DocumentService {
         TenantActor actor = establishTenantContext();
         return jdbc.query("""
             SELECT d.id, d.filename, d.content_type, d.byte_size, d.sha256,
-                   d.status, d.encounter_id
+                   d.status, d.encounter_id, d.scan_error
               FROM coding_document d
               JOIN user_facility uf ON uf.facility_id = d.facility_id
                                    AND uf.user_id = ?
@@ -156,7 +156,8 @@ public class DocumentService {
                 rs.getLong("byte_size"),
                 rs.getString("sha256"),
                 rs.getString("status"),
-                rs.getObject("encounter_id", UUID.class)
+                rs.getObject("encounter_id", UUID.class),
+                rs.getString("scan_error")
             ), actor.userId(), actor.tenantId());
     }
 
