@@ -14,6 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -39,12 +40,21 @@ public class DocumentService {
 
     public record DocumentMetadata(UUID id, String filename, String contentType,
                                    long byteSize, String sha256, String status,
-                                   UUID encounterId) {}
+                                   UUID encounterId, String scanError) {}
+    public record EncounterOption(UUID id) {}
 
     @Transactional
     public DocumentMetadata upload(UUID encounterId, MultipartFile file) throws IOException {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Choose a non-empty document.");
+        }
+        return upload(encounterId, file.getOriginalFilename(), file.getBytes());
+    }
+
+    @Transactional
+    public DocumentMetadata upload(UUID encounterId, String originalFilename, byte[] bytes) throws IOException {
         if (encounterId == null) throw new IllegalArgumentException("An encounter is required.");
-        if (file == null || file.isEmpty() || file.getSize() > MAX_BYTES) {
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_BYTES) {
             throw new IllegalArgumentException("File must be between 1 byte and 25 MB.");
         }
 
@@ -73,18 +83,16 @@ public class DocumentService {
             throw new SecurityException("Encounter access denied.");
         }
 
-        byte[] bytes = file.getBytes();
         String detectedType = tika.detect(bytes);
         if (!ALLOWED_TYPES.contains(detectedType)) {
             throw new IllegalArgumentException("Unsupported document format.");
         }
 
         UUID documentId = UUID.randomUUID();
-        String filename = safeFilename(file.getOriginalFilename());
+        String filename = safeFilename(originalFilename);
         String hash = HexFormat.of().formatHex(sha256(bytes));
         String storageKey = storage.store(documentId, bytes);
 
-        // Keep filesystem and database state aligned if any later SQL statement or commit fails.
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
@@ -111,7 +119,46 @@ public class DocumentService {
             """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
 
         return new DocumentMetadata(documentId, filename, detectedType,
-            bytes.length, hash, "QUARANTINED", encounterId);
+            bytes.length, hash, "QUARANTINED", encounterId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EncounterOption> listAccessibleEncounters() {
+        TenantActor actor = establishTenantContext();
+        return jdbc.query("""
+            SELECT DISTINCT e.id
+              FROM encounter e
+              JOIN user_facility uf ON uf.facility_id = e.facility_id
+                                   AND uf.user_id = ?
+              JOIN facility f ON f.id = e.facility_id AND f.status = 'ACTIVE'
+             WHERE e.tenant_id = ?
+             ORDER BY e.id DESC
+            """, (rs, row) -> new EncounterOption(rs.getObject("id", UUID.class)),
+            actor.userId(), actor.tenantId());
+    }
+
+    @Transactional(readOnly = true)
+    public List<DocumentMetadata> listForCurrentUser() {
+        TenantActor actor = establishTenantContext();
+        return jdbc.query("""
+            SELECT d.id, d.filename, d.content_type, d.byte_size, d.sha256,
+                   d.status, d.encounter_id, d.scan_error
+              FROM coding_document d
+              JOIN user_facility uf ON uf.facility_id = d.facility_id
+                                   AND uf.user_id = ?
+              JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
+             WHERE d.tenant_id = ?
+             ORDER BY d.created_at DESC
+            """, (rs, row) -> new DocumentMetadata(
+                rs.getObject("id", UUID.class),
+                rs.getString("filename"),
+                rs.getString("content_type"),
+                rs.getLong("byte_size"),
+                rs.getString("sha256"),
+                rs.getString("status"),
+                rs.getObject("encounter_id", UUID.class),
+                rs.getString("scan_error")
+            ), actor.userId(), actor.tenantId());
     }
 
     @Transactional(readOnly = true)

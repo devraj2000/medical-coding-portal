@@ -19,7 +19,7 @@ class DocumentControllerTest {
             "file", "sample.pdf", "application/pdf", new byte[]{1, 2, 3});
         DocumentService.DocumentMetadata expected = new DocumentService.DocumentMetadata(
             UUID.randomUUID(), "sample.pdf", "application/pdf", 3,
-            "abc", "QUARANTINED", encounterId);
+            "abc", "QUARANTINED", encounterId, null);
         when(service.upload(encounterId, file)).thenReturn(expected);
 
         assertEquals(expected, controller.upload(encounterId, file));
