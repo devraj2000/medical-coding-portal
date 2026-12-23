@@ -31,6 +31,24 @@ Configure independent credentials:
 For future tables, grant only the required runtime privileges through migration-owned
 default privileges. Never grant `BYPASSRLS`.
 
+## Tenant relationship hardening (V8)
+
+Migration `V8__tenant_relationship_hardening.sql` adds composite tenant-aware foreign
+keys for coding runs, candidates, decisions, document uploaders and document audit
+actors. The constraints prevent a new row from linking a tenant-A record to a
+tenant-B encounter, coding run, candidate, or user.
+
+Facility assignments now carry the assigned user's tenant ID, have composite
+tenant/user and tenant/facility foreign keys, and are protected by forced row-level
+security. The tenant context must be set transaction-locally before reading or writing
+`user_facility`. Legacy assignment rows that cannot be mapped to a tenant remain
+invisible under RLS; they must be reviewed and repaired by an authorised migration
+operator rather than guessed or reassigned.
+
+The new foreign keys are created `NOT VALID` to avoid blocking deployment on legacy
+rows. PostgreSQL still enforces them for new inserts and updates. Before production,
+review legacy violations and validate each constraint after remediation.
+
 ## Document encryption key
 
 Set `DOCUMENT_STORAGE_ENCRYPTION_KEY` to a base64-encoded 32-byte random key.
@@ -53,8 +71,8 @@ volume and the encryption key must be managed separately and access-controlled.
 
 ## Current safety gate
 
-New uploads are persisted as `QUARANTINED`. This increment does not include an
-anti-malware scanner, OCR/extraction worker, document download endpoint, or key rotation.
-Do not transition documents out of quarantine or process real PHI until scanner
-integration, operational permissions, backup/restore, retention/deletion, and the
-PostgreSQL integration tests are verified in the target environment.
+New uploads are persisted as `QUARANTINED` and are released only after a clean ClamAV
+scan. This does not yet implement OCR or document text extraction, document preview,
+retention/deletion workflows, or encryption-key rotation. Do not process real PHI until
+the runtime/migration role split, legacy constraint review, backup/restore, retention,
+and PostgreSQL integration tests are verified in the target environment.
