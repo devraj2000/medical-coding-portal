@@ -43,6 +43,7 @@ public class DocumentService {
                                    UUID encounterId, String scanError,
                                    String extractionStatus, String extractionError) {}
     public record EncounterOption(UUID id) {}
+    public record ExtractedPage(int pageNumber, String text) {}
 
     @Transactional
     public DocumentMetadata upload(UUID encounterId, MultipartFile file) throws IOException {
@@ -193,6 +194,35 @@ public class DocumentService {
                         ? "" : rs.getString("extraction_error"))
                 );
             }, actor.userId(), documentId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExtractedPage> getExtractedPages(UUID documentId) {
+        TenantActor actor = establishTenantContext();
+        String extractedText = jdbc.query("""
+            SELECT d.extracted_text
+              FROM coding_document d
+              JOIN user_facility uf ON uf.facility_id = d.facility_id
+                                   AND uf.user_id = ?
+              JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
+             WHERE d.id = ?
+               AND d.status = 'AVAILABLE'
+               AND d.extraction_status = 'COMPLETED'
+            """, rs -> rs.next() ? rs.getString(1) : null,
+            actor.userId(), documentId);
+        if (extractedText == null) {
+            throw new java.util.NoSuchElementException("Extracted document text not found.");
+        }
+        List<ExtractedPage> pages = jdbc.query("""
+            SELECT page_number, extracted_text
+              FROM document_page
+             WHERE tenant_id = ? AND document_id = ?
+             ORDER BY page_number
+            """, (rs, row) -> new ExtractedPage(
+                rs.getInt("page_number"), rs.getString("extracted_text")),
+            actor.tenantId(), documentId);
+        // DOCX extraction is document-level; PDF extraction preserves real page numbers.
+        return pages.isEmpty() ? List.of(new ExtractedPage(1, extractedText)) : pages;
     }
 
     private TenantActor establishTenantContext() {
