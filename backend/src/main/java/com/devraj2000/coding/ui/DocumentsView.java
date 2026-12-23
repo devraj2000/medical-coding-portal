@@ -34,7 +34,7 @@ public class DocumentsView extends VerticalLayout {
         setSizeFull();
 
         add(new Span("RECORDS / DOCUMENTS"), new H2("Clinical documents"),
-            new Paragraph("Upload PDF, DOCX or supported image records. Every upload enters quarantine and is scanned before it can become available."));
+            new Paragraph("Documents are encrypted, quarantined and malware-scanned before text extraction. PDF and DOCX text extraction runs asynchronously; image OCR is not enabled yet."));
 
         encounter.setWidth("min(100%, 32rem)");
         encounter.setItemLabelGenerator(option -> "Encounter " + option.id());
@@ -59,7 +59,7 @@ public class DocumentsView extends VerticalLayout {
             try {
                 byte[] content = buffer.getInputStream().readAllBytes();
                 documents.upload(selected.id(), event.getFileName(), content);
-                Notification.show("Document uploaded. It is quarantined pending malware scanning.",
+                Notification.show("Document uploaded. Malware scanning must complete before extraction begins.",
                     5000, Notification.Position.MIDDLE);
                 refreshDocuments();
             } catch (IOException | RuntimeException ex) {
@@ -73,8 +73,8 @@ public class DocumentsView extends VerticalLayout {
 
         configureGrid();
         Button refresh = new Button("Refresh status", event -> refreshDocuments());
-        Div guidance = new Div(new Span("Security control"),
-            new Paragraph("Only documents marked AVAILABLE after a clean malware scan may be accessed by downstream workflows. This screen intentionally provides no manual release or download action."));
+        Div guidance = new Div(new Span("Processing controls"),
+            new Paragraph("Only documents marked AVAILABLE after a clean ClamAV scan enter text extraction. PDF page text and DOCX document text are stored under tenant isolation. Image files and image-only PDFs require an OCR provider; they are not treated as successfully extracted."));
         guidance.addClassName("notice-panel");
 
         add(encounter, upload, refresh, grid, guidance);
@@ -89,18 +89,24 @@ public class DocumentsView extends VerticalLayout {
         grid.addColumn(document -> formatBytes(document.byteSize()))
             .setHeader("Size").setAutoWidth(true);
         grid.addComponentColumn(document -> statusBadge(document.status()))
-            .setHeader("Scan status").setAutoWidth(true);
+            .setHeader("Malware scan").setAutoWidth(true);
         grid.addColumn(document -> document.scanError() == null ? "—" : document.scanError())
             .setHeader("Scan details").setAutoWidth(true);
+        grid.addComponentColumn(document -> statusBadge(document.extractionStatus()))
+            .setHeader("Text extraction").setAutoWidth(true);
+        grid.addColumn(document -> document.extractionError() == null ? "—" : document.extractionError())
+            .setHeader("Extraction details").setAutoWidth(true);
         grid.setWidthFull();
         grid.setAllRowsVisible(true);
     }
 
     private Span statusBadge(String status) {
-        Span badge = new Span(status);
+        Span badge = new Span(status == null ? "—" : status);
         badge.getElement().getThemeList().add("badge");
-        if ("AVAILABLE".equals(status)) badge.getElement().getThemeList().add("success");
-        else if ("REJECTED".equals(status) || "SCAN_FAILED".equals(status)) {
+        if ("AVAILABLE".equals(status) || "COMPLETED".equals(status)) {
+            badge.getElement().getThemeList().add("success");
+        } else if ("REJECTED".equals(status) || "SCAN_FAILED".equals(status)
+                || "FAILED".equals(status)) {
             badge.getElement().getThemeList().add("error");
         } else {
             badge.getElement().getThemeList().add("contrast");
