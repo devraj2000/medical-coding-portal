@@ -1,0 +1,67 @@
+package com.devraj2000.coding.document;
+
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayOutputStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DocumentTextExtractorTest {
+    private final DocumentTextExtractor extractor = new DocumentTextExtractor();
+
+    @Test
+    void extractsPdfTextAndPreservesPageBoundaries() throws Exception {
+        byte[] pdf = pdfWithPages("Clinical history", "Assessment and plan");
+        DocumentTextExtractor.ExtractionResult result = extractor.extract("application/pdf", pdf);
+
+        assertEquals(DocumentTextExtractor.ExtractionStatus.COMPLETED, result.status());
+        assertEquals(2, result.pages().size());
+        assertTrue(result.pages().get(0).contains("Clinical history"));
+        assertTrue(result.pages().get(1).contains("Assessment and plan"));
+        assertTrue(result.text().contains("Clinical history"));
+        assertTrue(result.text().contains("Assessment and plan"));
+    }
+
+    @Test
+    void doesNotClaimImagesWereOcrProcessed() throws Exception {
+        DocumentTextExtractor.ExtractionResult result =
+            extractor.extract("image/png", new byte[]{1, 2, 3});
+
+        assertEquals(DocumentTextExtractor.ExtractionStatus.UNSUPPORTED, result.status());
+        assertNull(result.text());
+        assertTrue(result.pages().isEmpty());
+    }
+
+    @Test
+    void rejectsImageOnlyPdfUntilOcrIsConfigured() throws Exception {
+        byte[] pdf = pdfWithPages("", "");
+        assertThrows(java.io.IOException.class,
+            () -> extractor.extract("application/pdf", pdf));
+    }
+
+    private static byte[] pdfWithPages(String... pageTexts) throws Exception {
+        try (PDDocument document = new PDDocument();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            for (String text : pageTexts) {
+                PDPage page = new PDPage();
+                document.addPage(page);
+                if (!text.isBlank()) {
+                    try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+                        stream.beginText();
+                        stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                        stream.newLineAtOffset(50, 700);
+                        stream.showText(text);
+                        stream.endText();
+                    }
+                }
+            }
+            document.save(output);
+            return output.toByteArray();
+        }
+    }
+}
