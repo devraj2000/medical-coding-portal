@@ -5,13 +5,16 @@ import com.devraj2000.coding.document.DocumentService.DocumentMetadata;
 import com.devraj2000.coding.document.DocumentService.EncounterOption;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.combobox.ComboBox;
+import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H2;
+import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.upload.Upload;
 import com.vaadin.flow.component.upload.receivers.MemoryBuffer;
 import com.vaadin.flow.router.PageTitle;
@@ -96,8 +99,39 @@ public class DocumentsView extends VerticalLayout {
             .setHeader("Text extraction").setAutoWidth(true);
         grid.addColumn(document -> document.extractionError() == null ? "—" : document.extractionError())
             .setHeader("Extraction details").setAutoWidth(true);
+        grid.addComponentColumn(document -> {
+            Button preview = new Button("Preview text", event -> showExtractedText(document));
+            preview.setEnabled("AVAILABLE".equals(document.status())
+                && "COMPLETED".equals(document.extractionStatus()));
+            return preview;
+        }).setHeader("Review").setAutoWidth(true);
         grid.setWidthFull();
         grid.setAllRowsVisible(true);
+    }
+
+    private void showExtractedText(DocumentMetadata document) {
+        try {
+            Dialog dialog = new Dialog();
+            dialog.setHeaderTitle("Extracted text — " + document.filename());
+            dialog.setWidth("min(900px, 90vw)");
+            VerticalLayout content = new VerticalLayout();
+            content.setPadding(false);
+            content.setSpacing(true);
+            for (DocumentService.ExtractedPage page : documents.getExtractedPages(document.id())) {
+                TextArea text = new TextArea("Page " + page.pageNumber());
+                text.setValue(page.text() == null ? "" : page.text());
+                text.setReadOnly(true);
+                text.setWidthFull();
+                text.setMinHeight("12rem");
+                content.add(text);
+            }
+            dialog.add(content);
+            dialog.getFooter().add(new Button("Close", event -> dialog.close()));
+            dialog.open();
+        } catch (RuntimeException ex) {
+            Notification.show("Extracted text is no longer available. Refresh the document status.",
+                5000, Notification.Position.MIDDLE);
+        }
     }
 
     private Span statusBadge(String status) {
