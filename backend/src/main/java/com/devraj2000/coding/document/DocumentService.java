@@ -40,7 +40,8 @@ public class DocumentService {
 
     public record DocumentMetadata(UUID id, String filename, String contentType,
                                    long byteSize, String sha256, String status,
-                                   UUID encounterId, String scanError) {}
+                                   UUID encounterId, String scanError,
+                                   String extractionStatus, String extractionError) {}
     public record EncounterOption(UUID id) {}
 
     @Transactional
@@ -119,7 +120,7 @@ public class DocumentService {
             """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
 
         return new DocumentMetadata(documentId, filename, detectedType,
-            bytes.length, hash, "QUARANTINED", encounterId, null);
+            bytes.length, hash, "QUARANTINED", encounterId, null, "PENDING", null);
     }
 
     @Transactional(readOnly = true)
@@ -142,7 +143,8 @@ public class DocumentService {
         TenantActor actor = establishTenantContext();
         return jdbc.query("""
             SELECT d.id, d.filename, d.content_type, d.byte_size, d.sha256,
-                   d.status, d.encounter_id, d.scan_error
+                   d.status, d.encounter_id, d.scan_error,
+                   d.extraction_status, d.extraction_error
               FROM coding_document d
               JOIN user_facility uf ON uf.facility_id = d.facility_id
                                    AND uf.user_id = ?
@@ -157,7 +159,9 @@ public class DocumentService {
                 rs.getString("sha256"),
                 rs.getString("status"),
                 rs.getObject("encounter_id", UUID.class),
-                rs.getString("scan_error")
+                rs.getString("scan_error"),
+                rs.getString("extraction_status"),
+                rs.getString("extraction_error")
             ), actor.userId(), actor.tenantId());
     }
 
@@ -166,7 +170,8 @@ public class DocumentService {
         TenantActor actor = establishTenantContext();
         return jdbc.query("""
             SELECT d.id, d.filename, d.content_type, d.byte_size, d.sha256,
-                   d.status, d.encounter_id, d.created_at
+                   d.status, d.encounter_id, d.created_at,
+                   d.extraction_status, d.extraction_error
               FROM coding_document d
               JOIN user_facility uf ON uf.facility_id = d.facility_id
                                    AND uf.user_id = ?
@@ -174,15 +179,18 @@ public class DocumentService {
              WHERE d.id = ?
             """, rs -> {
                 if (!rs.next()) throw new java.util.NoSuchElementException("Document not found.");
-                return Map.of(
-                    "id", rs.getObject("id", UUID.class).toString(),
-                    "filename", rs.getString("filename"),
-                    "contentType", rs.getString("content_type"),
-                    "byteSize", rs.getLong("byte_size"),
-                    "sha256", rs.getString("sha256"),
-                    "status", rs.getString("status"),
-                    "encounterId", rs.getObject("encounter_id", UUID.class).toString(),
-                    "createdAt", rs.getTimestamp("created_at").toInstant().toString()
+                return Map.ofEntries(
+                    Map.entry("id", rs.getObject("id", UUID.class).toString()),
+                    Map.entry("filename", rs.getString("filename")),
+                    Map.entry("contentType", rs.getString("content_type")),
+                    Map.entry("byteSize", rs.getLong("byte_size")),
+                    Map.entry("sha256", rs.getString("sha256")),
+                    Map.entry("status", rs.getString("status")),
+                    Map.entry("encounterId", rs.getObject("encounter_id", UUID.class).toString()),
+                    Map.entry("createdAt", rs.getTimestamp("created_at").toInstant().toString()),
+                    Map.entry("extractionStatus", rs.getString("extraction_status")),
+                    Map.entry("extractionError", rs.getString("extraction_error") == null
+                        ? "" : rs.getString("extraction_error"))
                 );
             }, actor.userId(), documentId);
     }
