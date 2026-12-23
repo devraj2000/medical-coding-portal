@@ -4,6 +4,7 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.tika.Tika;
+import org.apache.tika.exception.TikaException;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
@@ -23,7 +24,8 @@ public class DocumentTextExtractor {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     private final Tika tika = new Tika();
 
-    public ExtractionResult extract(String contentType, byte[] content) throws IOException {
+    public ExtractionResult extract(String contentType, byte[] content)
+            throws IOException, TikaException {
         if (content == null || content.length == 0) {
             throw new IllegalArgumentException("Document content is empty.");
         }
