@@ -60,8 +60,10 @@ public class ClinicalKnowledgeRagService {
               JOIN knowledge_source ks ON ks.id = kc.source_id
              WHERE ks.status = 'ACTIVE'
                AND ks.permitted_indexing = TRUE
-               AND (ks.effective_from IS NULL OR ks.effective_from <= ?)
+               AND ks.source_version IS NOT NULL AND btrim(ks.source_version) <> ''
+               AND ks.effective_from IS NOT NULL AND ks.effective_from <= ?
                AND (ks.effective_to IS NULL OR ks.effective_to >= ?)
+               AND upper(ks.jurisdiction) IN ('US', 'USA')
                AND kc.search_vector @@ plainto_tsquery('english', ?)
              ORDER BY ts_rank(kc.search_vector, plainto_tsquery('english', ?)) DESC
              LIMIT ?
@@ -86,7 +88,8 @@ public class ClinicalKnowledgeRagService {
                 SELECT count(*) FROM vector_store
                  WHERE metadata ->> 'tenant_id' = ?
                    AND metadata ->> 'chunk_id' = ?
-                """, Integer.class, tenantId.toString(), chunk.id().toString());
+                   AND metadata ->> 'source_checksum' = ?
+                """, Integer.class, tenantId.toString(), chunk.id().toString(), chunk.checksum());
             if (exists == null || exists == 0) {
                 Map<String, Object> metadata = new HashMap<>();
                 metadata.put("tenant_id", tenantId.toString());
@@ -117,7 +120,8 @@ public class ClinicalKnowledgeRagService {
         StringBuilder context = new StringBuilder();
         for (Document match : matches) {
             String chunkId = String.valueOf(match.getMetadata().getOrDefault("chunk_id", ""));
-            if (!isStillPermitted(chunkId, effectiveDate)) continue;
+            String checksum = String.valueOf(match.getMetadata().getOrDefault("source_checksum", ""));
+            if (!isStillPermitted(chunkId, checksum, effectiveDate)) continue;
             String text = match.getText() == null ? "" : match.getText().trim();
             if (text.isBlank()) continue;
             String source = "SOURCE " + match.getMetadata().getOrDefault("source_type", "REFERENCE")
@@ -132,7 +136,7 @@ public class ClinicalKnowledgeRagService {
         return context.toString().trim();
     }
 
-    private boolean isStillPermitted(String chunkId, LocalDate serviceDate) {
+    private boolean isStillPermitted(String chunkId, String checksum, LocalDate serviceDate) {
         try {
             UUID id = UUID.fromString(chunkId);
             Integer count = jdbc.queryForObject("""
@@ -142,9 +146,12 @@ public class ClinicalKnowledgeRagService {
                  WHERE kc.id = ?
                    AND ks.status = 'ACTIVE'
                    AND ks.permitted_indexing = TRUE
-                   AND (ks.effective_from IS NULL OR ks.effective_from <= ?)
+                   AND ks.source_version IS NOT NULL AND btrim(ks.source_version) <> ''
+                   AND ks.effective_from IS NOT NULL AND ks.effective_from <= ?
                    AND (ks.effective_to IS NULL OR ks.effective_to >= ?)
-                """, Integer.class, id, serviceDate, serviceDate);
+                   AND upper(ks.jurisdiction) IN ('US', 'USA')
+                   AND ks.checksum = ?
+                """, Integer.class, id, serviceDate, serviceDate, checksum);
             return count != null && count == 1;
         } catch (IllegalArgumentException ex) {
             return false;
