@@ -65,9 +65,6 @@ public class ClinicalCodingAnalysisService {
             if (page.text() == null || page.text().isBlank()) continue;
             pageText.put(page.pageNumber(), page.text());
             String block = "PAGE " + page.pageNumber() + ":\n" + page.text() + "\n\n";
-            if (evidence.length() + block.length() > MAX_EVIDENCE_CHARACTERS) {
-                throw new IllegalArgumentException("Selected document exceeds the AI analysis context limit.");
-            }
             evidence.append(block);
         }
         if (evidence.isEmpty()) throw new IllegalArgumentException("No readable page text is available.");
