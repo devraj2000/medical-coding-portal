@@ -58,11 +58,11 @@ public class CodeSetImportView extends VerticalLayout {
 
         MemoryBuffer codesBuffer=new MemoryBuffer();
         Upload codesUpload=new Upload(codesBuffer);
-        codesUpload.setAcceptedFileTypes(".csv","text/csv",".txt","text/plain");
+        codesUpload.setAcceptedFileTypes(".csv","text/csv",".txt","text/plain",".zip","application/zip");
         codesUpload.setMaxFiles(1);codesUpload.setMaxFileSize(50*1024*1024);
         codesUpload.addSucceededListener(e->{codeFilename=e.getFileName();try{codeSource=codesBuffer.getInputStream().readAllBytes();Notification.show("Code source uploaded: "+codeFilename);}catch(IOException ex){Notification.show("Could not read uploaded code source.");}});
         Button stageCodes=new Button("Stage code catalogue",event->stage("CODES"));
-        add(new H2("1. Code catalogue"),new Paragraph("Upload normalized CSV for HCPCS/CPT, or the official CMS ICD-10-CM/PCS fixed-width order .txt file. CSV columns: code, active, billable, short_description, source_reference."),codesUpload,stageCodes);
+        add(new H2("1. Code catalogue"),new Paragraph("Upload the official CMS HCPCS quarterly ZIP (ANWEB member is ingested natively), normalized CSV for other licensed code sets, or the CMS ICD-10-CM/PCS fixed-width order .txt file. CPT/ADA copyrighted descriptions are not imported from HCPCS packages."),codesUpload,stageCodes);
 
         MemoryBuffer rulesBuffer=new MemoryBuffer();
         Upload rulesUpload=new Upload(rulesBuffer);
@@ -87,7 +87,11 @@ public class CodeSetImportView extends VerticalLayout {
             UUID batch;
             if("CODES".equals(kind)){
                 if(codeSource==null)throw new IllegalStateException("Upload the code catalogue first.");
-                if(codeFilename.toLowerCase(java.util.Locale.ROOT).endsWith(".txt")) {
+                if(codeFilename.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) {
+                    if(system.getValue()!=CodeSystem.HCPCS)
+                        throw new IllegalArgumentException("CMS quarterly ZIP ingestion is currently for HCPCS releases only.");
+                    batch=imports.stageCmsHcpcsArchive(releaseId,codeFilename,codeSource);
+                } else if(codeFilename.toLowerCase(java.util.Locale.ROOT).endsWith(".txt")) {
                     if(system.getValue()!=CodeSystem.ICD10CM && system.getValue()!=CodeSystem.ICD10PCS)
                         throw new IllegalArgumentException("CMS order TXT files are supported for ICD-10-CM and ICD-10-PCS only.");
                     batch=imports.stageCmsIcdOrderFile(releaseId,codeFilename,codeSource,system.getValue(),version.getValue());
