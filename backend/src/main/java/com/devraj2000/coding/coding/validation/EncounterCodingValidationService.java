@@ -74,7 +74,7 @@ public class EncounterCodingValidationService {
             INSERT INTO coding_validation_run(id,tenant_id,encounter_id,source_type,source_id,
               service_date,status,created_by)
             VALUES (?,?,?,'CLINICAL_ANALYSIS',?,?,?,?)
-            """,id,tenant,encounter.id(),source,date==null?LocalDate.now():date,status,user);
+            """,id,tenant,encounter.id(),source,date,status,user);
         return id;
     }
     private void saveFinding(UUID run,String system,String code,String type,String severity,String message,String source){
