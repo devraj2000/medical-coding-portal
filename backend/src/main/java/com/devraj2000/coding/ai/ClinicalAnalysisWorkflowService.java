@@ -131,7 +131,7 @@ public class ClinicalAnalysisWorkflowService {
         Actor actor = establishActor();
         requireReviewerRole(actor.authentication());
         RunScope run = jdbc.query("""
-            SELECT r.requested_by
+            SELECT r.requested_by, r.status
               FROM clinical_analysis_run r
               JOIN coding_document d ON d.id = r.document_id AND d.tenant_id = r.tenant_id
               JOIN user_facility uf ON uf.facility_id = d.facility_id AND uf.user_id = ?
@@ -254,6 +254,6 @@ public class ClinicalAnalysisWorkflowService {
                                  List<UUID> candidateIds) {}
     private record Actor(UUID userId, UUID tenantId, Authentication authentication) {}
     private record DocumentScope(UUID encounterId) {}
-    private record CandidateScope(UUID runId, String code) {}
-    private record RunScope(UUID requestedBy) {}
+    private record CandidateScope(UUID runId, String code, String runStatus) {}
+    private record RunScope(UUID requestedBy, String status) {}
 }
