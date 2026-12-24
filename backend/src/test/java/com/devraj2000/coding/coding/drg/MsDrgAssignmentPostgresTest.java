@@ -63,13 +63,13 @@ class MsDrgAssignmentPostgresTest {
     void persistsVersionedGrouperResultAndAuditEventInPostgres() {
         UUID assignmentId = transactions.execute(status -> service.recordResult(TENANT, USER, ENCOUNTER, null,
                 new MsDrgAssignmentService.GrouperResult(
-                        "CMS MS-DRG Grouper", "44.0", "470", "Major hip and knee joint replacement",
+                        "Test Grouper", "44.0", "470", "Major hip and knee joint replacement",
                         "08", "Musculoskeletal system", 1, 1, new BigDecimal("1.234500"),
                         new BigDecimal("2.100"), new BigDecimal("3.400"), "M16.11",
                         List.of("I10"), List.of("0SR90JZ"),
                         Map.of("dischargeDate", "2026-10-15", "age", 67),
                         Map.of("drg", "470", "grouperVersion", "44.0"),
-                        "PROPOSED", "CMS:MS-DRG:V44.0", "synthetic integration test")));
+                        "PROPOSED", "TEST:MS-DRG:V44.0", "synthetic integration test")));
 
         assertNotNull(assignmentId);
         Integer assignmentCount = transactions.execute(status -> {
@@ -91,9 +91,9 @@ class MsDrgAssignmentPostgresTest {
         assertThrows(IllegalArgumentException.class, () -> transactions.execute(status ->
                 service.recordResult(TENANT, USER, ENCOUNTER, null,
                         new MsDrgAssignmentService.GrouperResult(
-                                "CMS MS-DRG Grouper", "44.0", "47X", "Invalid",
+                                "Test Grouper", "44.0", "47X", "Invalid",
                                 null, null, null, null, null, null, null, "M16.11",
                                 List.of(), List.of(), Map.of(), Map.of(), "PROPOSED",
-                                "CMS:MS-DRG:V44.0", null))));
+                                "TEST:MS-DRG:V44.0", null))));
     }
 }
