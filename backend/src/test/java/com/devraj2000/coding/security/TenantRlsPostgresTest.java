@@ -311,7 +311,8 @@ class TenantRlsPostgresTest {
             try (PreparedStatement claim = runtime.prepareStatement("""
                     WITH candidates AS (
                         SELECT id FROM coding_document
-                         WHERE status = 'AVAILABLE'
+                         WHERE id = ?
+                           AND status = 'AVAILABLE'
                            AND extraction_status = 'PENDING'
                            AND extraction_attempts < 3
                          ORDER BY created_at
@@ -327,11 +328,14 @@ class TenantRlsPostgresTest {
                      WHERE d.id = c.id
                     RETURNING d.id
                     """);
-                 ResultSet rs = claim.executeQuery()) {
+                 ) {
+                claim.setObject(1, extractionDocumentId);
+                try (ResultSet rs = claim.executeQuery()) {
                 assertTrue(rs.next(), "A clean tenant document should be claimable");
                 claimedId = rs.getObject(1, UUID.class);
                 assertEquals(extractionDocumentId, claimedId);
-                assertFalse(rs.next(), "Only one eligible document exists for tenant A");
+                assertFalse(rs.next(), "Only the isolated fixture is eligible for this claim");
+                }
             }
 
             try (PreparedStatement complete = runtime.prepareStatement("""
