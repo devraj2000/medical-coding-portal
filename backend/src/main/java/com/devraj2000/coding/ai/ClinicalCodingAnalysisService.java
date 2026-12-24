@@ -37,6 +37,10 @@ public class ClinicalCodingAnalysisService {
         this.truCode = truCode;
     }
 
+    public boolean isEnabled() {
+        return openAi.isConfigured();
+    }
+
     public AnalysisResult analyse(UUID documentId, String question,
                                   String releaseContext, LocalDate serviceDate) {
         if (documentId == null) throw new IllegalArgumentException("Select a document.");
