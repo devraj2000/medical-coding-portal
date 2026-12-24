@@ -82,6 +82,10 @@ public class ClinicalAnalysisWorkflowService {
             candidateIds.add(candidateId);
         }
 
+        if (candidateIds.isEmpty()) {
+            jdbc.update("UPDATE clinical_analysis_run SET status = 'AWAITING_REVIEWER' WHERE id = ? AND tenant_id = ?",
+                    runId, actor.tenantId());
+        }
         appendEvent(actor, runId, null, "ANALYSIS_CREATED", null, null,
                 "Analysis persisted; human coding review is required.");
         return new WorkflowResult(runId, analysis, List.copyOf(candidateIds));
