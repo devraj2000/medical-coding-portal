@@ -96,7 +96,7 @@ public class ClinicalCodingAnalysisService {
                 String system = candidate.path("codeSystem").asText("");
                 String code = safeText(candidate.path("code").asText(), 40);
                 String candidateRelease = safeText(candidate.path("codeSetRelease").asText(), 120);
-                if (candidateRelease.isBlank()) candidateRelease = release;
+                if (candidateRelease.isBlank()) continue;
                 List<Evidence> references = validatedEvidence(candidate.path("evidence"), pageText);
                 if (!supportedCodeSystem(system) || code.isBlank() || references.isEmpty()
                         || !releaseContainsExactEntry(release, candidateRelease)) continue;
