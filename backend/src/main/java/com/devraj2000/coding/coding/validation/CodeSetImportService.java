@@ -177,3 +177,61 @@ public class CodeSetImportService {
                 rs -> rs.next() ? rs.getObject(1, UUID.class) : null, auth.getName());
         if (userId == null) throw new SecurityException("Active administrator account not found.");
         return userId;
+
+    private record Release(String codeSystem,String licenceClass,boolean approved,String sourceAuthority) {}
+    private record Batch(UUID releaseId,String kind,String status,UUID createdBy,String codeSystem) {}
+    private static String required(Map<String,Integer> h,List<String> r,String key) {
+        String value=optional(h,r,key,4000);
+        if(value==null)throw new IllegalArgumentException("Missing required source field: "+key);
+        return value;
+    }
+    private static String optional(Map<String,Integer> h,List<String> r,String key,int max) {
+        Integer index=h.get(key);
+        if(index==null||index>=r.size())return null;
+        String value=r.get(index).trim();
+        if(value.isEmpty())return null;
+        return safe(value,max);
+    }
+    private static boolean bool(Map<String,Integer> h,List<String> r,String key,boolean fallback) {
+        Boolean value=nullableBool(h,r,key);return value==null?fallback:value;
+    }
+    private static Boolean nullableBool(Map<String,Integer> h,List<String> r,String key) {
+        String value=optional(h,r,key,10);if(value==null)return null;
+        if(Set.of("true","1","yes","y").contains(value.toLowerCase(Locale.ROOT)))return true;
+        if(Set.of("false","0","no","n").contains(value.toLowerCase(Locale.ROOT)))return false;
+        throw new IllegalArgumentException("Invalid boolean value for "+key);
+    }
+    private static Map<String,Integer> header(List<String> cells) {
+        Map<String,Integer> result=new HashMap<>();
+        for(int i=0;i<cells.size();i++)result.put(cells.get(i).trim().toLowerCase(Locale.ROOT),i);
+        return result;
+    }
+    private static List<List<String>> parseCsv(String input) {
+        List<List<String>> rows=new ArrayList<>();List<String> row=new ArrayList<>();
+        StringBuilder cell=new StringBuilder();boolean quoted=false;
+        for(int i=0;i<input.length();i++){
+            char ch=input.charAt(i);
+            if(ch=='"'){
+                if(quoted&&i+1<input.length()&&input.charAt(i+1)=='"'){cell.append('"');i++;}
+                else quoted=!quoted;
+            } else if((ch==','||ch=='\\n'||ch=='\\r')&&!quoted){
+                row.add(cell.toString());cell.setLength(0);
+                if(ch==',')continue;
+                if(ch=='\\r'&&i+1<input.length()&&input.charAt(i+1)=='\\n')i++;
+                rows.add(row);row=new ArrayList<>();
+            } else cell.append(ch);
+        }
+        if(quoted)throw new IllegalArgumentException("Malformed CSV: unterminated quoted field.");
+        if(cell.length()>0||!row.isEmpty()){row.add(cell.toString());rows.add(row);}
+        return rows;
+    }
+    private static String sha256(byte[] bytes) {
+        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
+        catch(Exception ex){throw new IllegalStateException("SHA-256 unavailable",ex);}
+    }
+    private static String safe(String value,int max) {
+        if(value==null)return "";
+        String clean=value.replaceAll("[\\\\p{Cntrl}&&[^\\n\\t]]"," ").trim();
+        return clean.length()>max?clean.substring(0,max):clean;
+    }
+}
