@@ -33,6 +33,12 @@ app:
     enabled: ${DOCUMENT_EXTRACTION_ENABLED:true}
     poll-interval-ms: ${DOCUMENT_EXTRACTION_POLL_INTERVAL_MS:7000}
     batch-size: ${DOCUMENT_EXTRACTION_BATCH_SIZE:5}
+    ocr:
+      enabled: ${DOCUMENT_OCR_ENABLED:false}
+      executable: ${TESSERACT_EXECUTABLE:tesseract}
+      language: ${TESSERACT_LANGUAGE:eng}
+      dpi: ${DOCUMENT_OCR_DPI:200}
+      timeout-seconds: ${DOCUMENT_OCR_TIMEOUT_SECONDS:90}
   openai-key: ${OPENAI_API_KEY:}
   openai-model: ${OPENAI_MODEL:gpt-4.1-mini}
 
