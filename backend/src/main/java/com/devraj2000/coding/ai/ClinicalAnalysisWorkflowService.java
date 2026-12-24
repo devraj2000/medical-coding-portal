@@ -8,6 +8,8 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -20,19 +22,22 @@ public class ClinicalAnalysisWorkflowService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final ClinicalCodingAnalysisService analysisService;
+    private final TransactionTemplate transactionTemplate;
 
     public ClinicalAnalysisWorkflowService(JdbcTemplate jdbc, ObjectMapper mapper,
-                                           ClinicalCodingAnalysisService analysisService) {
+                                           ClinicalCodingAnalysisService analysisService,
+                                           PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.analysisService = analysisService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
     public WorkflowResult analyseAndPersist(UUID documentId, String question,
                                             String releaseContext, LocalDate serviceDate) {
         ClinicalCodingAnalysisService.AnalysisResult analysis =
                 analysisService.analyse(documentId, question, releaseContext, serviceDate);
+        return transactionTemplate.execute(status -> {
         Actor actor = establishActor();
         DocumentScope scope = jdbc.query("""
             SELECT d.encounter_id
@@ -89,6 +94,7 @@ public class ClinicalAnalysisWorkflowService {
         appendEvent(actor, runId, null, "ANALYSIS_CREATED", null, null,
                 "Analysis persisted; human coding review is required.");
         return new WorkflowResult(runId, analysis, List.copyOf(candidateIds));
+        });
     }
 
     @Transactional
