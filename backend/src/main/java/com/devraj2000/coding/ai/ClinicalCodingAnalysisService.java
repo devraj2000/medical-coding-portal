@@ -89,20 +89,23 @@ public class ClinicalCodingAnalysisService {
 
         List<String> limitations = textList(analysis.path("limitations"), 20);
         List<CodeCandidate> candidates = new ArrayList<>();
-        if (release.isBlank()) {
-            limitations.add("Code suggestions were withheld because the coder did not supply applicable code-set release context.");
+        if (release.isBlank() || serviceDate == null) {
+            limitations.add("Code suggestions were withheld because both service date and applicable code-set release context are required.");
         } else {
             for (JsonNode candidate : analysis.path("codeCandidates")) {
                 String system = candidate.path("codeSystem").asText("");
                 String code = safeText(candidate.path("code").asText(), 40);
+                String candidateRelease = safeText(candidate.path("codeSetRelease").asText(), 120);
+                if (candidateRelease.isBlank()) candidateRelease = release;
                 List<Evidence> references = validatedEvidence(candidate.path("evidence"), pageText);
-                if (!supportedCodeSystem(system) || code.isBlank() || references.isEmpty()) continue;
+                if (!supportedCodeSystem(system) || code.isBlank() || references.isEmpty()
+                        || !normalize(release).contains(normalize(candidateRelease))) continue;
                 ReferenceResult reference = lookupTruCode(system, code, serviceDate);
                 candidates.add(new CodeCandidate(
                         system, code,
                         safeText(candidate.path("display").asText(), 500),
                         safeText(candidate.path("rationale").asText(), 2_000),
-                        safeText(candidate.path("codeSetRelease").asText(release), 120),
+                        candidateRelease,
                         references, reference.status(), reference.shortDescription()));
             }
         }
