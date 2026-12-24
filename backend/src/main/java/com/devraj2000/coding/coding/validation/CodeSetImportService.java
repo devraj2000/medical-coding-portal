@@ -232,7 +232,7 @@ public class CodeSetImportService {
     }
     private static String safe(String value,int max) {
         if(value==null)return "";
-        String clean=value.replaceAll("[\\\\p{Cntrl}&&[^\\n\\t]]"," ").trim();
+        String clean=value.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]"," ").trim();
         return clean.length()>max?clean.substring(0,max):clean;
     }
 }
