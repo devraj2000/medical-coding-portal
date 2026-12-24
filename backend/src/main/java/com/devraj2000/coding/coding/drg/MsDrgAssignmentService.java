@@ -41,6 +41,11 @@ public class MsDrgAssignmentService {
 
         jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
         jdbc.queryForObject("SELECT set_config('app.user_id', ?, true)", String.class, userId.toString());
+        Integer actorExists = jdbc.queryForObject(
+                "SELECT count(*) FROM app_user WHERE id=? AND tenant_id=? AND status='ACTIVE'",
+                Integer.class, userId, tenantId);
+        if (actorExists == null || actorExists != 1)
+            throw new SecurityException("MS-DRG actor is outside the requested tenant or inactive.");
         Integer encounterExists = jdbc.queryForObject(
                 "SELECT count(*) FROM encounter WHERE tenant_id=? AND id=?", Integer.class, tenantId, encounterId);
         if (encounterExists == null || encounterExists != 1)
@@ -65,7 +70,9 @@ public class MsDrgAssignmentService {
         jdbc.update("""
             INSERT INTO ms_drg_assignment_event(tenant_id,assignment_id,actor_user_id,event_type,reason)
             VALUES (?,?,?,?,?)
-            """, tenantId, id, userId, "ASSIGNED", clean(result.auditReason(), 2000));
+            """, tenantId, id, userId,
+                "FINAL".equals(result.status()) ? "FINALISED" : "REJECTED".equals(result.status()) ? "REJECTED" : "ASSIGNED",
+                clean(result.auditReason(), 2000));
         return id;
     }
 
