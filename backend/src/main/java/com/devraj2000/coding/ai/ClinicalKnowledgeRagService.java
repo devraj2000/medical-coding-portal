@@ -47,9 +47,9 @@ public class ClinicalKnowledgeRagService {
 
     @Transactional
     public String retrieve(String query, LocalDate serviceDate) {
-        if (query == null || query.isBlank()) return "";
+        if (query == null || query.isBlank() || serviceDate == null) return "";
         UUID tenantId = establishTenantContext();
-        LocalDate effectiveDate = serviceDate == null ? LocalDate.now() : serviceDate;
+        LocalDate effectiveDate = serviceDate;
 
         List<KnowledgeChunk> candidates = jdbc.query("""
             SELECT kc.id, kc.source_id, kc.chunk_text, kc.section,
