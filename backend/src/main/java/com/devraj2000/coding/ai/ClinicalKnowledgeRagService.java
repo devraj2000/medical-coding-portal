@@ -61,6 +61,7 @@ public class ClinicalKnowledgeRagService {
              WHERE ks.status = 'ACTIVE'
                AND ks.permitted_indexing = TRUE
                AND ks.source_version IS NOT NULL AND btrim(ks.source_version) <> ''
+               AND ks.licence_class IS NOT NULL AND btrim(ks.licence_class) <> ''
                AND ks.effective_from IS NOT NULL AND ks.effective_from <= ?
                AND (ks.effective_to IS NULL OR ks.effective_to >= ?)
                AND (upper(ks.jurisdiction) LIKE 'US%' OR upper(ks.jurisdiction) IN ('USA', 'UNITED STATES', 'UNITED_STATES'))
@@ -147,6 +148,7 @@ public class ClinicalKnowledgeRagService {
                    AND ks.status = 'ACTIVE'
                    AND ks.permitted_indexing = TRUE
                    AND ks.source_version IS NOT NULL AND btrim(ks.source_version) <> ''
+                   AND ks.licence_class IS NOT NULL AND btrim(ks.licence_class) <> ''
                    AND ks.effective_from IS NOT NULL AND ks.effective_from <= ?
                    AND (ks.effective_to IS NULL OR ks.effective_to >= ?)
                    AND upper(ks.jurisdiction) IN ('US', 'USA')
