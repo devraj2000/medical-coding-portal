@@ -22,14 +22,17 @@ public class ClinicalAnalysisWorkflowService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final ClinicalCodingAnalysisService analysisService;
+    private final com.devraj2000.coding.coding.validation.EncounterCodingValidationService encounterValidation;
     private final TransactionTemplate transactionTemplate;
 
     public ClinicalAnalysisWorkflowService(JdbcTemplate jdbc, ObjectMapper mapper,
                                            ClinicalCodingAnalysisService analysisService,
+                                           com.devraj2000.coding.coding.validation.EncounterCodingValidationService encounterValidation,
                                            PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.analysisService = analysisService;
+        this.encounterValidation = encounterValidation;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -133,6 +136,9 @@ public class ClinicalAnalysisWorkflowService {
         appendEvent(actor, candidate.runId(), candidateId, eventType,
                 candidate.code(), decision == Decision.EDITED ? newCode : null, safe(reason, 2_000));
         refreshRunReviewState(actor.tenantId(), candidate.runId());
+        if (decision == Decision.ACCEPTED || decision == Decision.EDITED) {
+            encounterValidation.validateAcceptedCodes(actor.tenantId(), actor.userId(), candidate.runId());
+        }
     }
 
     @Transactional
