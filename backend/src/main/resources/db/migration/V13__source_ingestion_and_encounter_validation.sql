@@ -44,7 +44,7 @@ CREATE TABLE coding_validation_run (
  encounter_id UUID NOT NULL REFERENCES encounter(id),
  source_type VARCHAR(30) NOT NULL,
  source_id UUID,
- service_date DATE NOT NULL,
+ service_date DATE,
  status VARCHAR(40) NOT NULL,
  created_by UUID NOT NULL REFERENCES app_user(id),
  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
