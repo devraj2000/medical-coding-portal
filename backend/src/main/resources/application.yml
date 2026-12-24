@@ -41,6 +41,9 @@ app:
       timeout-seconds: ${DOCUMENT_OCR_TIMEOUT_SECONDS:90}
   openai-key: ${OPENAI_API_KEY:}
   openai-model: ${OPENAI_MODEL:gpt-4.1-mini}
+  openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+  ai-assistant:
+    enabled: ${AI_ASSISTANT_ENABLED:false}
 
 # TruCode integration settings. Credentials remain server-side.
 trucode:
