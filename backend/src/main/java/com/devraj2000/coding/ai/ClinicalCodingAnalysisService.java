@@ -267,5 +267,6 @@ public class ClinicalCodingAnalysisService {
     public record AnalysisResult(String responseId, String model, String summary,
                                  List<ClinicalFact> facts, List<CodeCandidate> candidates,
                                  List<String> clarificationQuestions, List<String> limitations,
-                                 int inputTokens, int outputTokens, boolean requiresHumanReview) {}
+                                 int inputTokens, int outputTokens, int estimatedInputTokens,
+                                 double temperature, boolean requiresHumanReview) {}
 }
