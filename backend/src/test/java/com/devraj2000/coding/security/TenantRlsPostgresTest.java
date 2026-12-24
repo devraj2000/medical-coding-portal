@@ -281,12 +281,15 @@ class TenantRlsPostgresTest {
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
              PreparedStatement trigger = admin.prepareStatement("""
                 SELECT count(*) FROM pg_trigger
-                 WHERE tgname = 'trg_clinical_analysis_event_append_only'
+                 WHERE tgname IN ('trg_clinical_analysis_event_append_only',
+                                  'trg_clinical_analysis_event_actor',
+                                  'trg_clinical_analysis_candidate_immutable',
+                                  'trg_clinical_analysis_run_payload_immutable')
                    AND NOT tgisinternal
                 """);
              ResultSet rs = trigger.executeQuery()) {
             assertTrue(rs.next());
-            assertEquals(1, rs.getInt(1), "Coder and reviewer decision events must be append-only");
+            assertEquals(4, rs.getInt(1), "Analysis payloads, candidates and decision events must be immutable");
         }
     }
 
