@@ -153,10 +153,13 @@ public class ClinicalCodingAnalysisService {
                 .thenComparingInt(EvidenceChunk::pageNumber).thenComparingInt(EvidenceChunk::offset));
         StringBuilder selected = new StringBuilder();
         int budget = 4_000;
+        int usedTokens = 0;
         for (EvidenceChunk chunk : chunks) {
             String block = "PAGE " + chunk.pageNumber() + " EXCERPT:\\n" + chunk.text() + "\\n\\n";
-            if (tokenEstimator.estimate(selected.toString()) + tokenEstimator.estimate(block) <= budget) {
+            int blockTokens = tokenEstimator.estimate(block);
+            if (usedTokens + blockTokens <= budget) {
                 selected.append(block);
+                usedTokens += blockTokens;
             }
         }
         if (selected.isEmpty()) throw new IllegalArgumentException("No document evidence fits the configured token budget.");
