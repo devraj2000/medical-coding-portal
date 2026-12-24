@@ -31,7 +31,7 @@ class CmsHcpcsArchiveAdapterTest {
         assertTrue(normalized.contains("\"A0429\",false"));
         assertTrue(normalized.contains("\"A0430\",false"));
         assertTrue(normalized.contains("\"B1\",true"));
-        assertTrue(normalized.contains("\"D0120\",true,true,\"\",\"\""));
+        assertFalse(normalized.contains("D0120"));
         assertTrue(normalized.contains("CMS:HCPCS:hcpc2027_jan_anweb_v3.zip"));
     }
 
