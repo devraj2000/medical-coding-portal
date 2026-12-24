@@ -205,4 +205,56 @@ class TenantRlsPostgresTest {
             runtime.commit();
         }
     }
+
+    @Test
+    void documentTextRevisionHistoryIsTenantIsolatedAndAppendOnly() throws Exception {
+        UUID revisionId = UUID.randomUUID();
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             PreparedStatement page = admin.prepareStatement("""
+                INSERT INTO document_page
+                  (id, tenant_id, document_id, page_number, extracted_text, extraction_status)
+                VALUES (?, ?, ?, 1, 'machine text', 'COMPLETED')
+                """);
+             PreparedStatement revision = admin.prepareStatement("""
+                INSERT INTO document_text_revision
+                  (id, tenant_id, document_id, page_number, previous_text,
+                   revised_text, reviewer_id, revision_reason)
+                VALUES (?, ?, ?, 1, 'machine text', 'reviewed text', ?, 'Corrected OCR')
+                """)) {
+            page.setObject(1, UUID.randomUUID());
+            page.setObject(2, TENANT_A);
+            page.setObject(3, DOC_A);
+            page.executeUpdate();
+            revision.setObject(1, revisionId);
+            revision.setObject(2, TENANT_A);
+            revision.setObject(3, DOC_A);
+            revision.setObject(4, USER_A);
+            revision.executeUpdate();
+        }
+
+        try (Connection runtime = runtimeConnection()) {
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_B);
+            try (PreparedStatement select = runtime.prepareStatement(
+                    "SELECT count(*) FROM document_text_revision WHERE id = ?")) {
+                select.setObject(1, revisionId);
+                try (ResultSet rs = select.executeQuery()) {
+                    rs.next();
+                    assertEquals(0, rs.getInt(1), "Tenant B must not see Tenant A's revision");
+                }
+            }
+            runtime.commit();
+
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_A);
+            try (PreparedStatement update = runtime.prepareStatement(
+                    "UPDATE document_text_revision SET revised_text = 'tampered' WHERE id = ?")) {
+                update.setObject(1, revisionId);
+                assertEquals(0, update.executeUpdate(),
+                    "Runtime role cannot rewrite revision history through RLS or table policy");
+            }
+            runtime.rollback();
+        }
+    }
 }
