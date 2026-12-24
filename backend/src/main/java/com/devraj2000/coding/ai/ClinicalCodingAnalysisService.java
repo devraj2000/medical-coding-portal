@@ -24,8 +24,7 @@ import java.util.UUID;
 @Service
 public class ClinicalCodingAnalysisService {
     private static final int MAX_PAGES = 1_000;
-    private static final int MAX_EVIDENCE_CHARACTERS = 30_000;
-
+    
     private final DocumentService documents;
     private final OpenAIResponsesClient openAi;
     private final TruCodeCodeService truCode;
