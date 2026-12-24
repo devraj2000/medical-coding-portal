@@ -355,6 +355,22 @@ class TenantRlsPostgresTest {
                 closeRun.setObject(1, runId);
                 assertEquals(1, closeRun.executeUpdate(), "Only workflow status may change on a persisted run");
             }
+            admin.commit();
+            admin.setAutoCommit(false);
+            try (PreparedStatement actor = admin.prepareStatement("SELECT set_config('app.user_id', ?, true)")) {
+                actor.setString(1, USER_A.toString());
+                actor.execute();
+            }
+            try (PreparedStatement spoofed = admin.prepareStatement("""
+                    INSERT INTO clinical_analysis_event
+                      (id, tenant_id, analysis_run_id, actor_user_id, event_type)
+                    VALUES (?, ?, ?, ?, 'ANALYSIS_CREATED')
+                    """)) {
+                spoofed.setObject(1, UUID.randomUUID()); spoofed.setObject(2, TENANT_A);
+                spoofed.setObject(3, runId); spoofed.setObject(4, USER_B);
+                assertEquals("P0001", assertThrows(SQLException.class, spoofed::executeUpdate).getSQLState());
+            }
+            admin.rollback();
         }
     }
 
