@@ -99,7 +99,7 @@ public class ClinicalCodingAnalysisService {
                 if (candidateRelease.isBlank()) candidateRelease = release;
                 List<Evidence> references = validatedEvidence(candidate.path("evidence"), pageText);
                 if (!supportedCodeSystem(system) || code.isBlank() || references.isEmpty()
-                        || !normalize(release).contains(normalize(candidateRelease))) continue;
+                        || !releaseContainsExactEntry(release, candidateRelease)) continue;
                 ReferenceResult reference = lookupTruCode(system, code, serviceDate);
                 candidates.add(new CodeCandidate(
                         system, code,
@@ -155,6 +155,14 @@ public class ClinicalCodingAnalysisService {
             }
         }
         return valid;
+    }
+
+    private static boolean releaseContainsExactEntry(String suppliedContext, String candidateRelease) {
+        String expected = normalize(candidateRelease);
+        if (expected.isBlank()) return false;
+        return java.util.Arrays.stream(suppliedContext.split("[;\\\\n,]"))
+                .map(ClinicalCodingAnalysisService::normalize)
+                .anyMatch(expected::equals);
     }
 
     private static String normalize(String value) {
