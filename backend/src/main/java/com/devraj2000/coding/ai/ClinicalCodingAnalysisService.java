@@ -162,7 +162,7 @@ public class ClinicalCodingAnalysisService {
         if (expected.isBlank()) return false;
         return java.util.Arrays.stream(suppliedContext.split("[;,]"))
                 .map(ClinicalCodingAnalysisService::normalize)
-                .anyMatch(expected::equals);
+                .anyMatch(entry -> entry.equals(expected) || entry.endsWith(" " + expected));
     }
 
     private static String normalize(String value) {
