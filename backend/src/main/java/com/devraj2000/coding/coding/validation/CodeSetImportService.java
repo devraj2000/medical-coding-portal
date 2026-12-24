@@ -58,7 +58,10 @@ public class CodeSetImportService {
 
     @Transactional
     public UUID stageCmsIcdOrderFile(UUID releaseId, String filename, byte[] source, CodeSystem system, String version) {
-        if (source == null) throw new IllegalArgumentException("CMS source file is required.");
+        requireAdmin();
+        if (source == null || source.length == 0 || source.length > 50_000_000) throw new IllegalArgumentException("CMS source file must be between 1 byte and 50 MB.");
+        String releaseSystem = jdbc.queryForObject("SELECT code_system FROM coding_code_set_release WHERE id=?", String.class, releaseId);
+        if (releaseSystem == null || !releaseSystem.equals(system.name())) throw new IllegalArgumentException("The CMS file code system must match the registered release.");
         byte[] normalized = cmsIcdAdapter.toNormalizedCsv(new java.io.ByteArrayInputStream(source), system, version);
         return stage(releaseId, filename, normalized, "CODES", "CMS_ICD_ORDER_FIXED_WIDTH", sha256(source));
     }
