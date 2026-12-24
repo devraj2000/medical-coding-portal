@@ -107,16 +107,17 @@ class DocumentTextExtractorTest {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("TIFF");
         if (!writers.hasNext()) throw new IllegalStateException("JDK TIFF writer is unavailable.");
         ImageWriter writer = writers.next();
-        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-             ImageOutputStream output = ImageIO.createImageOutputStream(bytes)) {
-            writer.setOutput(output);
-            writer.prepareWriteSequence(null);
-            for (int i = 0; i < frameCount; i++) {
-                BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
-                writer.writeToSequence(new IIOImage(image, null, null), writer.getDefaultWriteParam());
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try {
+            try (ImageOutputStream output = ImageIO.createImageOutputStream(bytes)) {
+                writer.setOutput(output);
+                writer.prepareWriteSequence(null);
+                for (int i = 0; i < frameCount; i++) {
+                    BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+                    writer.writeToSequence(new IIOImage(image, null, null), writer.getDefaultWriteParam());
+                }
+                writer.endWriteSequence();
             }
-            writer.endWriteSequence();
-            output.flush();
             return bytes.toByteArray();
         } finally {
             writer.dispose();
