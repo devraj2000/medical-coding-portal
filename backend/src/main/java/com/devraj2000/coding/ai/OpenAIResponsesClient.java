@@ -164,15 +164,15 @@ public class OpenAIResponsesClient {
         return array;
     }
 
-    private ObjectNode objectSchema(String... keyValues) {
+    private ObjectNode objectSchema(Object... keyValues) {
         ObjectNode object = objectMapper.createObjectNode();
         object.put("type", "object");
         object.put("additionalProperties", false);
         ObjectNode properties = object.putObject("properties");
         ArrayNode required = object.putArray("required");
         for (int i = 0; i < keyValues.length; i += 2) {
-            properties.set(keyValues[i], objectMapper.valueToTree(keyValues[i + 1]));
-            required.add(keyValues[i]);
+            properties.set((String) keyValues[i], (JsonNode) keyValues[i + 1]);
+            required.add((String) keyValues[i]);
         }
         return object;
     }
