@@ -62,7 +62,8 @@ trucode:
   client:
     id: ${TRUCODE_CLIENT_ID:}
     secret: ${TRUCODE_CLIENT_SECRET:}
-  grant-type: ${TRUCODE_GRANT_TYPE:client_credentials}
+  grant:
+    type: ${TRUCODE_GRANT_TYPE:client_credentials}
   api:
     base-url: ${TRUCODE_API_BASE_URL:https://ws.trucode.com/v3}
   auth:
