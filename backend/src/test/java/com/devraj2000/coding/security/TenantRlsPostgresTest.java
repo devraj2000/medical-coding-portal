@@ -339,16 +339,19 @@ class TenantRlsPostgresTest {
                     "UPDATE clinical_analysis_candidate SET code = 'J18.9' WHERE id = ?")) {
                 updateCandidate.setObject(1, candidateId);
                 assertEquals("P0001", assertThrows(SQLException.class, updateCandidate::executeUpdate).getSQLState());
+                admin.rollback();
             }
             try (PreparedStatement updatePayload = admin.prepareStatement(
                     "UPDATE clinical_analysis_run SET summary = 'tampered' WHERE id = ?")) {
                 updatePayload.setObject(1, runId);
                 assertEquals("P0001", assertThrows(SQLException.class, updatePayload::executeUpdate).getSQLState());
+                admin.rollback();
             }
             try (PreparedStatement updateEvent = admin.prepareStatement(
                     "UPDATE clinical_analysis_event SET reason = 'tampered' WHERE analysis_run_id = ?")) {
                 updateEvent.setObject(1, runId);
                 assertEquals("P0001", assertThrows(SQLException.class, updateEvent::executeUpdate).getSQLState());
+                admin.rollback();
             }
             try (PreparedStatement closeRun = admin.prepareStatement(
                     "UPDATE clinical_analysis_run SET status = 'APPROVED' WHERE id = ?")) {
