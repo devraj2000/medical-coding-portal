@@ -94,7 +94,7 @@ public class ClinicalAnalysisWorkflowService {
         Actor actor = establishActor();
         requireCodingRole(actor.authentication());
         CandidateScope candidate = jdbc.query("""
-            SELECT c.analysis_run_id, c.code
+            SELECT c.analysis_run_id, c.code, r.status
               FROM clinical_analysis_candidate c
               JOIN clinical_analysis_run r
                 ON r.id = c.analysis_run_id AND r.tenant_id = c.tenant_id
@@ -103,9 +103,12 @@ public class ClinicalAnalysisWorkflowService {
               JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
              WHERE c.id = ? AND c.tenant_id = ?
             """, rs -> rs.next() ? new CandidateScope(
-                    rs.getObject("analysis_run_id", UUID.class), rs.getString("code")) : null,
+                    rs.getObject("analysis_run_id", UUID.class), rs.getString("code"), rs.getString("status")) : null,
                 actor.userId(), candidateId, actor.tenantId());
         if (candidate == null) throw new SecurityException("Candidate access denied.");
+        if ("APPROVED".equals(candidate.runStatus()) || "REJECTED".equals(candidate.runStatus())) {
+            throw new IllegalStateException("A reviewed analysis is closed to further coder decisions.");
+        }
 
         String newCode = safe(revisedCode, 40);
         if (decision == Decision.EDITED && newCode.isBlank()) {
@@ -134,9 +137,12 @@ public class ClinicalAnalysisWorkflowService {
               JOIN user_facility uf ON uf.facility_id = d.facility_id AND uf.user_id = ?
               JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
              WHERE r.id = ? AND r.tenant_id = ?
-            """, rs -> rs.next() ? new RunScope(rs.getObject(1, UUID.class)) : null,
+            """, rs -> rs.next() ? new RunScope(rs.getObject(1, UUID.class), rs.getString(2)) : null,
                 actor.userId(), runId, actor.tenantId());
         if (run == null) throw new SecurityException("Reviewer access denied.");
+        if (!"AWAITING_REVIEWER".equals(run.status())) {
+            throw new IllegalStateException("The analysis is not ready for reviewer approval.");
+        }
         if (run.requestedBy().equals(actor.userId())) {
             throw new SecurityException("A different reviewer must approve this analysis.");
         }
