@@ -62,10 +62,16 @@ trucode:
   client:
     id: ${TRUCODE_CLIENT_ID:}
     secret: ${TRUCODE_CLIENT_SECRET:}
-  customer:
-    id: ${TRUCODE_CUSTOMER_ID:}
-  grant-type: ${TRUCODE_GRANT_TYPE:client_credentials}
+  grant:
+    type: ${TRUCODE_GRANT_TYPE:client_credentials}
   api:
     base-url: ${TRUCODE_API_BASE_URL:https://ws.trucode.com/v3}
   auth:
     token-uri: ${TRUCODE_TOKEN_URI:}
+    client-auth-method: ${TRUCODE_AUTH_METHOD:BODY}
+    scope: ${TRUCODE_SCOPE:}
+    audience: ${TRUCODE_AUDIENCE:}
+    token-response-field: ${TRUCODE_TOKEN_RESPONSE_FIELD:access_token}
+  customer:
+    id: ${TRUCODE_CUSTOMER_ID:}
+    header-name: ${TRUCODE_CUSTOMER_HEADER_NAME:}
