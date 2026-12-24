@@ -99,8 +99,9 @@ public class CmsHcpcsArchiveAdapter {
             String terminationDate = cell(row, terminationIndex);
             LocalDate effective = parseDate(actionDate, i + 1);
             LocalDate termination = parseDate(terminationDate, i + 1);
-            boolean active = !isDeleted(cell(row, actionIndex))
-                    && (effective == null || !effective.isAfter(releaseDate))
+            boolean actionEffective = effective == null || !effective.isAfter(releaseDate);
+            boolean deletionEffective = isDeleted(cell(row, actionIndex)) && actionEffective;
+            boolean active = !deletionEffective && actionEffective
                     && (termination == null || !termination.isBefore(releaseDate));
 
             String longDescription = cell(row, longIndex);
