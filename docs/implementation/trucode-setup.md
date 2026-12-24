@@ -14,7 +14,7 @@ Before using credentials, obtain written confirmation from TruCode for the exact
 
 ## Configuration
 
-All values are server-side environment variables. Legacy defaults preserve form-body client credentials and `access_token`, but these are not vendor-verified defaults.
+All values are server-side environment variables. Client ID, client secret and customer ID remain blank placeholders until deployment configuration. No credentials are committed. The grant type defaults to `client_credentials`, matching the supplied property name `trucode.grant.type`. The token endpoint and BODY/BASIC authentication method still require vendor confirmation.
 
 | Variable | Purpose |
 |---|---|
@@ -22,7 +22,7 @@ All values are server-side environment variables. Legacy defaults preserve form-
 | `TRUCODE_API_BASE_URL` | Approved HTTPS v3 base URL |
 | `TRUCODE_TOKEN_URI` | Vendor-confirmed token endpoint |
 | `TRUCODE_CLIENT_ID`, `TRUCODE_CLIENT_SECRET` | Credentials from secret manager |
-| `TRUCODE_GRANT_TYPE` | Vendor-confirmed grant type |
+| `TRUCODE_GRANT_TYPE` | Vendor-confirmed grant type; maps to `trucode.grant.type` |
 | `TRUCODE_AUTH_METHOD` | `BODY` or `BASIC`, only as vendor specifies |
 | `TRUCODE_SCOPE`, `TRUCODE_AUDIENCE` | Optional vendor-confirmed token parameters |
 | `TRUCODE_TOKEN_RESPONSE_FIELD` | Vendor-confirmed access-token response key |
