@@ -32,9 +32,19 @@ The application host/container must have the Tesseract executable and requested 
 - Extracted/OCR text: 5,000,000 characters maximum per document.
 - OCR DPI is capped at 300 and each Tesseract invocation has a bounded timeout.
 - DOCX remains document-level extraction; its review editor presents the document as page 1.
-- TIFF input currently uses the first image frame decoded by the JDK ImageIO provider. Multi-frame TIFF should be converted to PDF or split into individual images before upload.
+- TIFF input is decoded frame-by-frame using the JDK ImageIO TIFF reader. Each frame is OCR-processed and persisted as its own page; frame counts are bounded by the same 1,000-page limit as PDFs.
 - Human correction does not mutate machine-extracted text. The latest reviewed value is returned to the editor while the original and each revision remain in the database.
 - This increment does not yet include rendered PDF/image page previews, a revision-history browser, retention/deletion workflows, or production PHI approval.
+
+## M3.3 — Extraction quality increment (in progress)
+
+The first M3.3 slice removes a document-loss issue for multi-page TIFF scans:
+- Multi-frame TIFF files are decoded frame-by-frame rather than silently extracting only the first frame.
+- Each TIFF frame is OCR-processed independently and returned as a separate page, preserving review navigation and evidence boundaries.
+- Frame count and aggregate extracted text remain bounded; an unreadable frame fails the extraction rather than being silently omitted.
+- A deterministic OCR test verifies that every frame is processed and retained.
+
+M3.3 is intentionally time-boxed. Next work is limited to reviewer-visible extraction quality signals and revision-history access that directly improve coder trust. Cosmetic UI work and broad infrastructure changes are deferred so implementation can move to M4 sooner.
 
 ## Validation
 
