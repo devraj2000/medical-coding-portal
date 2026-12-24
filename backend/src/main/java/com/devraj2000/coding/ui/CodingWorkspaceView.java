@@ -1,9 +1,13 @@
 package com.devraj2000.coding.ui;
 
 import com.devraj2000.coding.encoder.trucode.TruCodeCodeService;
+import com.devraj2000.coding.document.DocumentService;
+import com.devraj2000.coding.ai.ClinicalCodingAnalysisService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.dialog.Dialog;
@@ -16,6 +20,7 @@ import com.vaadin.flow.router.Route;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Route(value = "coding", layout = MainLayout.class)
 @PageTitle("Coding workspace | MedCode")
@@ -23,10 +28,15 @@ public class CodingWorkspaceView extends VerticalLayout {
 
     private final TruCodeCodeService truCode;
     private final ObjectMapper objectMapper;
+    private final DocumentService documents;
+    private final ClinicalCodingAnalysisService analysisService;
 
-    public CodingWorkspaceView(TruCodeCodeService truCode, ObjectMapper objectMapper) {
+    public CodingWorkspaceView(TruCodeCodeService truCode, ObjectMapper objectMapper,
+                               DocumentService documents, ClinicalCodingAnalysisService analysisService) {
         this.truCode = truCode;
         this.objectMapper = objectMapper;
+        this.documents = documents;
+        this.analysisService = analysisService;
         addClassName("page");
 
         add(new Span("CODING / WORKSPACE"), new H2("TruCode reference lookup"),
@@ -108,6 +118,119 @@ public class CodingWorkspaceView extends VerticalLayout {
                 "A retrieved description or metadata record is reference information, not a coding recommendation. Validate the code-set release, service date, clinical documentation, sequencing and payer rules before finalizing."));
         safety.addClassName("notice-panel");
         add(safety);
+        add(buildClinicalAnalysisPanel());
+    }
+
+    private VerticalLayout buildClinicalAnalysisPanel() {
+        VerticalLayout panel = new VerticalLayout();
+        panel.setPadding(true);
+        panel.addClassName("notice-panel");
+        panel.add(new H2("AI clinical analysis"),
+                new Paragraph("Analyse an authorised, extracted document. AI output is a coding aid only; every suggestion requires human review."));
+
+        ComboBox<DocumentService.DocumentMetadata> document = new ComboBox<>("Available extracted document");
+        document.setWidthFull();
+        document.setItems(documents.listForCurrentUser().stream()
+                .filter(item -> "AVAILABLE".equals(item.status())
+                        && "COMPLETED".equals(item.extractionStatus()))
+                .toList());
+        document.setItemLabelGenerator(item -> item.filename() + " · " + item.id());
+        TextField releases = new TextField("Applicable code-set release context");
+        releases.setWidthFull();
+        releases.setPlaceholder("e.g. ICD-10-CM FY2026; CPT 2026; HCPCS Q4 2026");
+        DatePicker analysisDate = new DatePicker("Date of service");
+        analysisDate.setClearButtonVisible(true);
+        TextArea question = new TextArea("Coder question");
+        question.setWidthFull();
+        question.setMaxLength(2_000);
+        question.setValue("Extract clinically relevant facts and suggest evidence-supported ICD-10-CM, CPT or HCPCS candidates.");
+        Button analyse = new Button("Analyse document");
+        analyse.setEnabled(analysisServiceEnabled());
+        VerticalLayout results = new VerticalLayout();
+        results.setPadding(false);
+        results.setSpacing(true);
+
+        analyse.addClickListener(event -> {
+            DocumentService.DocumentMetadata selected = document.getValue();
+            if (selected == null) {
+                Notification.show("Select an extracted document first.", 3500, Notification.Position.MIDDLE);
+                return;
+            }
+            analyse.setEnabled(false);
+            results.removeAll();
+            results.add(new Paragraph("Analysing document evidence…"));
+            try {
+                ClinicalCodingAnalysisService.AnalysisResult result = analysisService.analyse(
+                        selected.id(), question.getValue(), releases.getValue(), analysisDate.getValue());
+                results.removeAll();
+                results.add(new H3("AI-generated summary"), new Paragraph(result.summary()),
+                        new Paragraph("Model: " + result.model() + " · Response: " + result.responseId()
+                                + " · Tokens: " + result.inputTokens() + " in / " + result.outputTokens() + " out"));
+
+                results.add(new H3("Clinical facts"));
+                if (result.facts().isEmpty()) {
+                    results.add(new Paragraph("No facts with verifiable page evidence were returned."));
+                } else {
+                    Grid<ClinicalCodingAnalysisService.ClinicalFact> facts = new Grid<>();
+                    facts.addColumn(ClinicalCodingAnalysisService.ClinicalFact::factType).setHeader("Type");
+                    facts.addColumn(ClinicalCodingAnalysisService.ClinicalFact::text).setHeader("Fact");
+                    facts.addColumn(ClinicalCodingAnalysisService.ClinicalFact::polarity).setHeader("Polarity");
+                    facts.addColumn(ClinicalCodingAnalysisService.ClinicalFact::temporality).setHeader("Timing");
+                    facts.addColumn(item -> evidenceLabel(item.evidence())).setHeader("Source evidence");
+                    facts.setItems(result.facts());
+                    facts.setAllRowsVisible(true);
+                    facts.setWidthFull();
+                    results.add(facts);
+                }
+
+                results.add(new H3("Code candidates"));
+                if (result.candidates().isEmpty()) {
+                    results.add(new Paragraph("No code candidates were produced. Confirm the code-set release context and documentation before requesting suggestions."));
+                } else {
+                    Grid<ClinicalCodingAnalysisService.CodeCandidate> candidates = new Grid<>();
+                    candidates.addColumn(ClinicalCodingAnalysisService.CodeCandidate::codeSystem).setHeader("System");
+                    candidates.addColumn(ClinicalCodingAnalysisService.CodeCandidate::code).setHeader("Code");
+                    candidates.addColumn(ClinicalCodingAnalysisService.CodeCandidate::display).setHeader("Description");
+                    candidates.addColumn(ClinicalCodingAnalysisService.CodeCandidate::codeSetRelease).setHeader("Release");
+                    candidates.addColumn(ClinicalCodingAnalysisService.CodeCandidate::truCodeStatus).setHeader("TruCode reference");
+                    candidates.addColumn(item -> item.truCodeDescription().isBlank()
+                            ? "—" : item.truCodeDescription()).setHeader("Vendor description");
+                    candidates.addColumn(item -> evidenceLabel(item.evidence())).setHeader("Evidence");
+                    candidates.setItems(result.candidates());
+                    candidates.setAllRowsVisible(true);
+                    candidates.setWidthFull();
+                    results.add(candidates);
+                }
+
+                if (!result.clarificationQuestions().isEmpty()) {
+                    results.add(new H3("Documentation clarification"));
+                    result.clarificationQuestions().forEach(item -> results.add(new Paragraph("• " + item)));
+                }
+                if (!result.limitations().isEmpty()) {
+                    results.add(new H3("Limitations"));
+                    result.limitations().forEach(item -> results.add(new Paragraph("• " + item)));
+                }
+                results.add(new Paragraph("HUMAN REVIEW REQUIRED — TruCode description retrieval is reference information, not proof of code validity, release applicability, sequencing or payer compliance."));
+            } catch (Exception ex) {
+                results.removeAll();
+                results.add(new Paragraph("Analysis could not be completed. Verify document access, AI configuration and provider availability. No coding decision was saved."));
+                Notification.show("Clinical analysis failed safely.", 4000, Notification.Position.MIDDLE);
+            } finally {
+                analyse.setEnabled(analysisServiceEnabled());
+            }
+        });
+
+        panel.add(document, releases, analysisDate, question, analyse, results);
+        return panel;
+    }
+
+    private boolean analysisServiceEnabled() {
+        return true;
+    }
+
+    private static String evidenceLabel(List<ClinicalCodingAnalysisService.Evidence> evidence) {
+        return evidence.stream().map(item -> "p." + item.pageNumber() + ": " + item.excerpt())
+                .collect(java.util.stream.Collectors.joining(" | "));
     }
 
     private void showMetadata() {
