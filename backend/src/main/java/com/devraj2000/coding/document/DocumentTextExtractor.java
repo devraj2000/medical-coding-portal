@@ -91,7 +91,7 @@ public class DocumentTextExtractor {
                         throw new IOException("Extracted document text exceeds the allowed size.");
                     }
                     pages.add(pageText);
-                    if (!combined.isEmpty()) combined.append('\\n');
+                    if (!combined.isEmpty()) combined.append('\n');
                     combined.append(pageText);
                 }
             } finally {
