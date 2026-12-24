@@ -5,6 +5,9 @@ import org.springframework.stereotype.Component;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -29,12 +32,12 @@ public class CmsHcpcsArchiveAdapter {
     private static final Set<String> HEADER_EFFECTIVE = Set.of("hcpcs_actn_efctv_dt", "effective_date");
     private static final Set<String> HEADER_TERMINATION = Set.of("hcpcs_term_dt", "termination_date", "hcpcs_term_date");
 
-    public byte[] toNormalizedCsv(byte[] archive, String sourceName) {
+    public byte[] toNormalizedCsv(byte[] archive, String sourceName, LocalDate effectiveDate) {
         if (archive == null || archive.length == 0 || archive.length > MAX_ARCHIVE_BYTES)
             throw new IllegalArgumentException("CMS HCPCS ZIP must be between 1 byte and 50 MB.");
         byte[] anweb = extractAnweb(archive);
         String text = new String(anweb, StandardCharsets.UTF_8);
-        List<CodeRow> codes = parseAnweb(text, sourceName);
+        List<CodeRow> codes = parseAnweb(text, sourceName, effectiveDate);
         if (codes.isEmpty()) throw new IllegalArgumentException("CMS HCPCS ANWEB member contained no supported Level II codes.");
         StringBuilder csv = new StringBuilder("code,active,billable,short_description,long_description,source_reference\n");
         for (CodeRow row : codes) {
@@ -75,14 +78,14 @@ public class CmsHcpcsArchiveAdapter {
         return selected;
     }
 
-    private List<CodeRow> parseAnweb(String source, String sourceName) {
+    private List<CodeRow> parseAnweb(String source, String sourceName, LocalDate effectiveDate) {
         String first = source.lines().filter(line -> !line.isBlank()).findFirst().orElse("");
         if (first.toLowerCase(Locale.ROOT).contains("hcpcs_cd") || first.toLowerCase(Locale.ROOT).contains("hcpcs_code"))
-            return parseDelimited(source);
+            return parseDelimited(source, effectiveDate);
         return parseFixedWidth(source);
     }
 
-    private List<CodeRow> parseDelimited(String source) {
+    private List<CodeRow> parseDelimited(String source, LocalDate effectiveDate) {
         List<List<String>> rows = parseDelimitedRows(source);
         if (rows.size() < 2) throw new IllegalArgumentException("CMS HCPCS ANWEB delimited member has no data rows.");
         Map<String,Integer> h = new HashMap<>();
@@ -151,11 +154,11 @@ public class CmsHcpcsArchiveAdapter {
     }
 
     private static boolean supportedCode(String code) {
-        return code.matches("[A-V][0-9]{4}|[A-C E-F G-H J-N P-V][0-9]{4}|[A-Z0-9]{2}");
+        return code.matches("[A-HJ-NP-V][0-9]{4}|[A-Z0-9]{2}");
     }
     private static boolean recordAllowed(String record) { return record.isBlank() || Set.of("3","7","").contains(record); }
     private static boolean isDeleted(String action) { return Set.of("D","DELETE","DISCONTINUED","T").contains(action.trim().toUpperCase(Locale.ROOT)); }
-    private static boolean hasTermination(String date) { return !date.isBlank() && validDate(date); }
+    private static LocalDate parseDate(String value) {\n        if (value == null || value.isBlank()) return null;\n        String digits = value.replaceAll("[^0-9]", "");\n        try { return LocalDate.parse(digits, DateTimeFormatter.BASIC_ISO_DATE); }\n        catch (DateTimeParseException ex) { throw new IllegalArgumentException("Invalid CMS HCPCS date: " + value); }\n    }
     private static boolean validDate(String value) {
         if (value == null || value.isBlank()) return true;
         String digits = value.replaceAll("[^0-9]", "");
