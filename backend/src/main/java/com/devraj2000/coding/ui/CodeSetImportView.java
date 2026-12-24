@@ -1,6 +1,7 @@
 package com.devraj2000.coding.ui;
 
 import com.devraj2000.coding.coding.validation.CodeSetImportService;
+import jakarta.annotation.security.RolesAllowed;
 import com.devraj2000.coding.coding.validation.CodeSystem;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.combobox.ComboBox;
@@ -21,6 +22,7 @@ import java.util.UUID;
 
 /** Privileged source-data staging screen. Staging and approval are deliberately separate. */
 @Route(value = "admin/code-sets/import", layout = MainLayout.class)
+@RolesAllowed({"SUPER_ADMIN", "SYSTEM_ADMIN"})
 @PageTitle("Code-set source imports | MedCode")
 public class CodeSetImportView extends VerticalLayout {
     private final CodeSetImportService imports;
