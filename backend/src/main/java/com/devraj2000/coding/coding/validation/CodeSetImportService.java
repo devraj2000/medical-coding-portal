@@ -119,8 +119,8 @@ public class CodeSetImportService {
             throw new SecurityException("A different administrator must approve the source import.");
         if ("CODES".equals(batch.kind())) {
             jdbc.update("""
-                INSERT INTO coding_reference_code(release_id,code,active,billable,short_description,source_reference)
-                SELECT ?,code,active,billable,short_description,source_reference
+                INSERT INTO coding_reference_code(release_id,code,active,billable,short_description,long_description,source_reference)
+                SELECT ?,code,active,billable,short_description,long_description,source_reference
                   FROM coding_import_code WHERE batch_id=?
                 """, batch.releaseId(), batchId);
             jdbc.update("UPDATE coding_code_set_release SET approved=TRUE,approved_by=?,approved_at=now() WHERE id=?",
@@ -145,10 +145,10 @@ public class CodeSetImportService {
         if (!structure.isWellFormed(CodeSystem.valueOf(releaseSystem(batch)), code)) throw new IllegalArgumentException("Invalid code structure at row " + line);
         String source = required(h,row,"source_reference");
         jdbc.update("""
-            INSERT INTO coding_import_code(batch_id,line_number,code,active,billable,short_description,source_reference)
-            VALUES (?,?,?,?,?,?,?)
+            INSERT INTO coding_import_code(batch_id,line_number,code,active,billable,short_description,long_description,source_reference)
+            VALUES (?,?,?,?,?,?,?,?)
             """, batch,line,code,bool(h,row,"active",true),nullableBool(h,row,"billable"),
-                optional(h,row,"short_description",500),safe(source,500));
+                optional(h,row,"short_description",500),optional(h,row,"long_description",4000),safe(source,500));
     }
 
     private void insertRule(UUID batch, int line, Map<String,Integer> h, List<String> row) {
