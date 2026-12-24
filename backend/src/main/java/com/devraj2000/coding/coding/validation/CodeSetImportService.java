@@ -21,8 +21,9 @@ public class CodeSetImportService {
             "EXCLUSION_NOTE", "ADDITIONAL_CODE_REQUIRED", "SEQUENCE_BEFORE",
             "DIAGNOSIS_PROCEDURE_COMPATIBILITY");
     private final JdbcTemplate jdbc;
+    private final CodeStructureValidator structure;
 
-    public CodeSetImportService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public CodeSetImportService(JdbcTemplate jdbc, CodeStructureValidator structure) { this.jdbc = jdbc; this.structure = structure; }
 
     @Transactional
     public UUID stageCodes(UUID releaseId, String filename, byte[] source) {
@@ -105,8 +106,11 @@ public class CodeSetImportService {
                 actor, batchId);
     }
 
+    private String releaseSystem(UUID batch) { return jdbc.queryForObject("SELECT r.code_system FROM coding_import_batch b JOIN coding_code_set_release r ON r.id=b.release_id WHERE b.id=?", String.class, batch); }
+
     private void insertCode(UUID batch, int line, Map<String,Integer> h, List<String> row) {
-        String code = required(h,row,"code");
+        String code = structure.normalize(required(h,row,"code"));
+        if (!structure.isWellFormed(CodeSystem.valueOf(releaseSystem(batch)), code)) throw new IllegalArgumentException("Invalid code structure at row " + line);
         String source = required(h,row,"source_reference");
         jdbc.update("""
             INSERT INTO coding_import_code(batch_id,line_number,code,active,billable,short_description,source_reference)
@@ -145,52 +149,7 @@ public class CodeSetImportService {
         boolean admin = auth.getAuthorities().stream().anyMatch(a ->
                 Set.of("ROLE_SUPER_ADMIN","ROLE_SYSTEM_ADMIN").contains(a.getAuthority()));
         if (!admin) throw new SecurityException("Super administrator permission required for source imports.");
-        return jdbc.query("SELECT id FROM app_user WHERE lower(email)=lower(?) AND status='ACTIVE'",
-                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, auth.getName()) == null
-                ? failUser() : jdbc.queryForObject("SELECT id FROM app_user WHERE lower(email)=lower(?) AND status='ACTIVE'",
-                    UUID.class, auth.getName());
-    }
-
-    private UUID failUser() { throw new SecurityException("Active administrator account not found."); }
-    private record Release(String codeSystem,String licenceClass,boolean approved) {}
-    private record Batch(UUID releaseId,String kind,String status,UUID createdBy,String codeSystem) {}
-    private static String required(Map<String,Integer> h,List<String> r,String k) {
-        String v=optional(h,r,k,4000); if(v==null)throw new IllegalArgumentException("Missing required source field: "+k);return v;
-    }
-    private static String optional(Map<String,Integer> h,List<String> r,String k,int max) {
-        Integer i=h.get(k); if(i==null||i>=r.size())return null;String v=r.get(i).trim();
-        if(v.isEmpty())return null;return safe(v,max);
-    }
-    private static boolean bool(Map<String,Integer> h,List<String> r,String k,boolean d) {
-        Boolean v=nullableBool(h,r,k);return v==null?d:v;
-    }
-    private static Boolean nullableBool(Map<String,Integer> h,List<String> r,String k) {
-        String v=optional(h,r,k,10);if(v==null)return null;
-        if(Set.of("true","1","yes","y").contains(v.toLowerCase(Locale.ROOT)))return true;
-        if(Set.of("false","0","no","n").contains(v.toLowerCase(Locale.ROOT)))return false;
-        throw new IllegalArgumentException("Invalid boolean value for "+k);
-    }
-    private static Map<String,Integer> header(List<String> cells) {
-        Map<String,Integer> m=new HashMap<>();for(int i=0;i<cells.size();i++)m.put(cells.get(i).trim().toLowerCase(Locale.ROOT),i);
-        return m;
-    }
-    private static List<List<String>> parseCsv(String input) {
-        List<List<String>> rows=new ArrayList<>();List<String> row=new ArrayList<>();StringBuilder cell=new StringBuilder();
-        boolean quoted=false;
-        for(int i=0;i<input.length();i++){char c=input.charAt(i);
-            if(c=='"'){if(quoted&&i+1<input.length()&&input.charAt(i+1)=='"'){cell.append('"');i++;}else quoted=!quoted;}
-            else if((c==','||c=='\n'||c=='\r')&&!quoted){row.add(cell.toString());cell.setLength(0);
-                if(c==',')continue;if(c=='\r'&&i+1<input.length()&&input.charAt(i+1)=='\n')i++;
-                rows.add(row);row=new ArrayList<>();}
-            else cell.append(c);
-        }
-        if(quoted)throw new IllegalArgumentException("Malformed CSV: unterminated quoted field.");
-        if(cell.length()>0||!row.isEmpty()){row.add(cell.toString());rows.add(row);}
-        return rows;
-    }
-    private static String sha256(byte[] b) {
-        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b));}
-        catch(Exception e){throw new IllegalStateException("SHA-256 unavailable",e);}
-    }
-    private static String safe(String s,int n){if(s==null)return "";String v=s.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]"," ").trim();return v.length()>n?v.substring(0,n):v;}
-}
+        UUID userId = jdbc.query("SELECT id FROM app_user WHERE lower(email)=lower(?) AND status='ACTIVE'",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, auth.getName());
+        if (userId == null) throw new SecurityException("Active administrator account not found.");
+        return userId;
