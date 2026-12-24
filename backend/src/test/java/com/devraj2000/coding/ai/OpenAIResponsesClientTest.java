@@ -62,6 +62,15 @@ class OpenAIResponsesClientTest {
     }
 
     @Test
+    void rejectsPromptWhenSpringAiTokenBudgetWouldBeExceeded() {
+        OpenAIResponsesClient client = new OpenAIResponsesClient(
+                RestClient.builder(), mapper, "test-secret", "test-model", true,
+                "https://api.openai.com/v1", 1_000, 500, 0.1);
+        assertThrows(IllegalArgumentException.class,
+                () -> client.analyse("synthetic ".repeat(5_000), "Summarise the document."));
+    }
+
+    @Test
     void refusesWhenFeatureFlagIsDisabled() {
         OpenAIResponsesClient client = new OpenAIResponsesClient(
                 RestClient.builder(), mapper, "test-secret", "test-model", false,
