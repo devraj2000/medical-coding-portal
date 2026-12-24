@@ -8,8 +8,13 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.util.Iterator;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriter;
+import javax.imageio.IIOImage;
+import javax.imageio.stream.ImageOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -63,6 +68,26 @@ class DocumentTextExtractorTest {
     }
 
     @Test
+    void extractsEveryFrameFromMultiPageTiff() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        DocumentTextExtractor.OcrEngine fakeOcr = new DocumentTextExtractor.OcrEngine() {
+            @Override public boolean enabled() { return true; }
+            @Override public String recognize(byte[] pngBytes) {
+                return "TIFF frame " + calls.incrementAndGet();
+            }
+        };
+        DocumentTextExtractor withOcr = new DocumentTextExtractor(fakeOcr, 200);
+        DocumentTextExtractor.ExtractionResult result =
+            withOcr.extract("image/tiff", multiFrameTiff(3));
+
+        assertEquals(DocumentTextExtractor.ExtractionStatus.COMPLETED, result.status());
+        assertEquals(3, result.pages().size());
+        assertEquals(3, calls.get());
+        assertTrue(result.pages().get(0).contains("frame 1"));
+        assertTrue(result.pages().get(2).contains("frame 3"));
+    }
+
+    @Test
     void usesOcrForImageOnlyPdfPages() throws Exception {
         DocumentTextExtractor.OcrEngine fakeOcr = new DocumentTextExtractor.OcrEngine() {
             @Override public boolean enabled() { return true; }
@@ -76,6 +101,26 @@ class DocumentTextExtractorTest {
         assertEquals(2, result.pages().size());
         assertTrue(result.pages().get(0).contains("Scanned assessment"));
         assertTrue(result.pages().get(1).contains("Scanned assessment"));
+    }
+
+    private static byte[] multiFrameTiff(int frameCount) throws Exception {
+        Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("TIFF");
+        if (!writers.hasNext()) throw new IllegalStateException("JDK TIFF writer is unavailable.");
+        ImageWriter writer = writers.next();
+        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+             ImageOutputStream output = ImageIO.createImageOutputStream(bytes)) {
+            writer.setOutput(output);
+            writer.prepareWriteSequence(null);
+            for (int i = 0; i < frameCount; i++) {
+                BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+                writer.writeToSequence(new IIOImage(image, null, null), writer.getDefaultWriteParam());
+            }
+            writer.endWriteSequence();
+            output.flush();
+            return bytes.toByteArray();
+        } finally {
+            writer.dispose();
+        }
     }
 
     private static byte[] pngImage() throws Exception {
