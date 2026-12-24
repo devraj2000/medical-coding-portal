@@ -182,7 +182,7 @@ public class ClinicalAnalysisWorkflowService {
 
     public boolean canReview() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && hasAnyRole(auth, "ROLE_REVIEWER", "ROLE_SUPER_ADMIN");
+        return auth != null && hasAnyRole(auth, "ROLE_REVIEWER");
     }
 
     private void refreshRunReviewState(UUID tenantId, UUID runId) {
@@ -233,7 +233,7 @@ public class ClinicalAnalysisWorkflowService {
     }
 
     private static void requireCodingRole(Authentication auth) {
-        if (!hasAnyRole(auth, "ROLE_CODER", "ROLE_REVIEWER", "ROLE_SUPER_ADMIN")) {
+        if (!hasAnyRole(auth, "ROLE_CODER", "ROLE_REVIEWER")) {
             throw new SecurityException("Coding permission required.");
         }
     }
