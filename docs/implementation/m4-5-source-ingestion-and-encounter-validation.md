@@ -6,6 +6,7 @@
 - Adds staging tables for code catalogue and rule imports. Staged rows are not executable.
 - Adds SHA-256 source checksums, source filename, row counts and uploader/approver audit fields.
 - Adds a privileged Vaadin import workbench at `/admin/code-sets/import`.
+- Adds a native fixed-width CMS ICD-10-CM/PCS Order File adapter. It imports valid-code rows only, excludes header rows, applies the ICD-10-CM decimal convention, preserves short and long titles, and records the original source package SHA-256.
 - Enforces two-person approval: the uploader cannot approve their own batch.
 - Enforces AMA authority metadata plus a licensed/customer-licensed classification for CPT release imports.
 - Validates imported code structure against the selected code system.
@@ -14,12 +15,12 @@
 
 ## Source interchange CSV
 
-The import workbench accepts UTF-8 CSV (quoted fields and escaped quotes supported), max 50 MB.
+The import workbench accepts UTF-8 CSV (quoted fields and escaped quotes supported), max 50 MB. For ICD-10-CM/PCS it also accepts the CMS fixed-width Order File `.txt` format (maximum 50 MB). The order-file adapter uses CMS's documented field positions and valid-code flag.
 
 Code catalogue columns:
 
 ```csv
-code,active,billable,short_description,source_reference
+code,active,billable,short_description,long_description,source_reference
 E11.9,true,true,Type 2 diabetes mellitus without complications,CMS:ICD10CM:FY2026:tabular:...
 ```
 
@@ -49,7 +50,7 @@ Stage both batches before approving the code batch. The approval operation is in
 - CPT content must originate from AMA-authorised licensed content. Do not upload, store, or redistribute CPT content unless the organisation's licence permits that use.
 - Rule rows must retain an exact source reference. The system does not generate coding rules from an LLM.
 
-**Important limitation:** this increment implements the governed import pipeline and normalized CSV interchange. It does not ship or bundle official CMS datasets, does not yet parse every native CMS ZIP/XML/fixed-width package directly, and cannot provide AMA CPT source data. Source-specific native package adapters and licensed source material are still required before production catalogues can be populated. No synthetic catalogue or rule data is seeded.
+**Important limitation:** the native CMS ICD order-file adapter covers the order-file catalogue, not the full tabular XML/index/rule content. HCPCS quarterly ZIPs still need their current CMS record-layout adapter (the current path is normalized CSV); CPT uses the licensed normalized CSV path and cannot be populated without your AMA-authorised file and proof of permitted use. The application does not ship official datasets or seed synthetic catalogue/rule data.
 
 ## Encounter integration
 
