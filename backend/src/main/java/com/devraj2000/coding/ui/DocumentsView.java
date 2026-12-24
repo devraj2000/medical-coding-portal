@@ -100,6 +100,12 @@ public class DocumentsView extends VerticalLayout {
         grid.addColumn(document -> document.extractionError() == null ? "—" : document.extractionError())
             .setHeader("Extraction details").setAutoWidth(true);
         grid.addComponentColumn(document -> {
+            Button history = new Button("Revision history", event -> showRevisionHistory(document));
+            history.setEnabled("AVAILABLE".equals(document.status())
+                && "COMPLETED".equals(document.extractionStatus()));
+            return history;
+        }).setHeader("Audit history").setAutoWidth(true);
+        grid.addComponentColumn(document -> {
             Button preview = new Button("Preview text", event -> showExtractedText(document));
             preview.setEnabled("AVAILABLE".equals(document.status())
                 && "COMPLETED".equals(document.extractionStatus()));
@@ -131,6 +137,15 @@ public class DocumentsView extends VerticalLayout {
             reason.setWidthFull();
             reason.setMaxLength(500);
             reason.setMaxHeight("6rem");
+            long pagesWithText = pages.stream()
+                .filter(page -> page.text() != null && !page.text().isBlank()).count();
+            long characterCount = pages.stream()
+                .map(DocumentService.ExtractedPage::text)
+                .filter(java.util.Objects::nonNull)
+                .mapToLong(String::length).sum();
+            Span quality = new Span("Extraction coverage: " + pages.size() + " pages; "
+                + pagesWithText + " contain text; " + characterCount + " characters. "
+                + "This is a completeness indicator, not an OCR accuracy score.");
             pageSelector.addValueChangeListener(event -> pages.stream()
                 .filter(page -> page.pageNumber() == event.getValue())
                 .findFirst().ifPresent(page -> editor.setValue(page.text() == null ? "" : page.text())));
@@ -149,12 +164,48 @@ public class DocumentsView extends VerticalLayout {
                         5000, Notification.Position.MIDDLE);
                 }
             });
-            content.add(pageSelector, editor, reason);
+            content.add(quality, pageSelector, editor, reason);
             dialog.add(content);
             dialog.getFooter().add(save, new Button("Close", event -> dialog.close()));
             dialog.open();
         } catch (RuntimeException ex) {
             Notification.show("Extracted text is no longer available. Refresh the document status.",
+                5000, Notification.Position.MIDDLE);
+        }
+    }
+
+    private void showRevisionHistory(DocumentMetadata document) {
+        try {
+            java.util.List<DocumentService.TextRevision> revisions =
+                documents.getTextRevisionHistory(document.id());
+            Dialog dialog = new Dialog();
+            dialog.setHeaderTitle("Text correction history — " + document.filename());
+            dialog.setWidth("min(1100px, 96vw)");
+            if (revisions.isEmpty()) {
+                dialog.add(new Paragraph("No human corrections have been recorded for this document."));
+            } else {
+                Grid<DocumentService.TextRevision> history = new Grid<>(DocumentService.TextRevision.class, false);
+                history.addColumn(DocumentService.TextRevision::pageNumber)
+                    .setHeader("Page").setAutoWidth(true);
+                history.addColumn(DocumentService.TextRevision::reviewer)
+                    .setHeader("Reviewer").setAutoWidth(true);
+                history.addColumn(DocumentService.TextRevision::createdAt)
+                    .setHeader("Corrected at").setAutoWidth(true);
+                history.addColumn(revision -> revision.reason() == null ? "—" : revision.reason())
+                    .setHeader("Reason").setAutoWidth(true);
+                history.addColumn(DocumentService.TextRevision::previousText)
+                    .setHeader("Previous text").setFlexGrow(1);
+                history.addColumn(DocumentService.TextRevision::revisedText)
+                    .setHeader("Revised text").setFlexGrow(1);
+                history.setItems(revisions);
+                history.setWidthFull();
+                history.setAllRowsVisible(true);
+                dialog.add(history);
+            }
+            dialog.getFooter().add(new Button("Close", event -> dialog.close()));
+            dialog.open();
+        } catch (RuntimeException ex) {
+            Notification.show("Revision history is unavailable. Verify document access and try again.",
                 5000, Notification.Position.MIDDLE);
         }
     }

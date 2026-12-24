@@ -44,6 +44,8 @@ public class DocumentService {
                                    String extractionStatus, String extractionError) {}
     public record EncounterOption(UUID id) {}
     public record ExtractedPage(int pageNumber, String text) {}
+    public record TextRevision(int pageNumber, String previousText, String revisedText,
+                               String reviewer, String reason, String createdAt) {}
 
     @Transactional
     public DocumentMetadata upload(UUID encounterId, MultipartFile file) throws IOException {
@@ -223,6 +225,37 @@ public class DocumentService {
             actor.tenantId(), documentId);
         // DOCX extraction is document-level; PDF extraction preserves real page numbers.
         return pages.isEmpty() ? List.of(new ExtractedPage(1, extractedText)) : pages;
+    }
+
+    @Transactional(readOnly = true)
+    public List<TextRevision> getTextRevisionHistory(UUID documentId) {
+        TenantActor actor = establishTenantContext();
+        Integer accessible = jdbc.queryForObject("""
+            SELECT count(*)
+              FROM coding_document d
+              JOIN user_facility uf ON uf.facility_id = d.facility_id AND uf.user_id = ?
+              JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
+             WHERE d.id = ? AND d.tenant_id = ?
+               AND d.status = 'AVAILABLE' AND d.extraction_status = 'COMPLETED'
+            """, Integer.class, actor.userId(), documentId, actor.tenantId());
+        if (accessible == null || accessible != 1) {
+            throw new SecurityException("Document review access denied.");
+        }
+        return jdbc.query("""
+            SELECT r.page_number, r.previous_text, r.revised_text,
+                   u.email AS reviewer, r.revision_reason, r.created_at
+              FROM document_text_revision r
+              JOIN app_user u ON u.id = r.reviewer_id
+             WHERE r.tenant_id = ? AND r.document_id = ?
+             ORDER BY r.created_at DESC, r.page_number
+            """, (rs, row) -> new TextRevision(
+                rs.getInt("page_number"),
+                rs.getString("previous_text"),
+                rs.getString("revised_text"),
+                rs.getString("reviewer"),
+                rs.getString("revision_reason"),
+                rs.getTimestamp("created_at").toInstant().toString()
+            ), actor.tenantId(), documentId);
     }
 
     /**
