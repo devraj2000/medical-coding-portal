@@ -36,8 +36,8 @@ public class MsDrgAssignmentService {
         String grouper = required(result.grouperName(), "Grouper name");
         String version = required(result.grouperVersion(), "Grouper version");
         String source = required(result.sourceReference(), "Grouper source reference");
-        if (result.status() == null || !List.of("PROPOSED", "FINAL", "REJECTED").contains(result.status()))
-            throw new IllegalArgumentException("Unsupported MS-DRG assignment status.");
+        if (!"PROPOSED".equals(result.status()))
+            throw new IllegalArgumentException("Grouper output can only be recorded as PROPOSED; finalisation requires a separate authorised human decision.");
 
         jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
         jdbc.queryForObject("SELECT set_config('app.user_id', ?, true)", String.class, userId.toString());
@@ -69,10 +69,8 @@ public class MsDrgAssignmentService {
                 result.status(), source, userId);
         jdbc.update("""
             INSERT INTO ms_drg_assignment_event(tenant_id,assignment_id,actor_user_id,event_type,reason)
-            VALUES (?,?,?,?,?)
-            """, tenantId, id, userId,
-                "FINAL".equals(result.status()) ? "FINALISED" : "REJECTED".equals(result.status()) ? "REJECTED" : "ASSIGNED",
-                clean(result.auditReason(), 2000));
+            VALUES (?,?,?,'ASSIGNED',?)
+            """, tenantId, id, userId, clean(result.auditReason(), 2000));
         return id;
     }
 
