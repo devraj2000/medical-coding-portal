@@ -18,6 +18,7 @@ class CmsIcdOrderFileAdapterTest {
         assertTrue(csv.contains("\"E11.9\",true,,\"Type 2 diabetes\""));
         assertFalse(csv.contains("Category header"));
         assertTrue(csv.contains("CMS:ICD10CM:FY2026:ORDER:00002"));
+        assertTrue(csv.contains("Type 2 diabetes mellitus without complications"));
     }
 
     @Test
