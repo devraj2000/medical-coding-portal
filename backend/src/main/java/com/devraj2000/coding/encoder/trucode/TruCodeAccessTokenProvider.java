@@ -1,7 +1,6 @@
 package com.devraj2000.coding.encoder.trucode;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -44,7 +43,7 @@ public class TruCodeAccessTokenProvider {
             @Value("${trucode.auth.token-uri:}") String tokenUri,
             @Value("${trucode.client.id:}") String clientId,
             @Value("${trucode.client.secret:}") String clientSecret,
-            @Value("${trucode.grant-type:client_credentials}") String grantType,
+            @Value("${trucode.grant.type:${trucode.grant-type:client_credentials}}") String grantType,
             @Value("${trucode.auth.client-auth-method:BODY}") String authMethod,
             @Value("${trucode.auth.scope:}") String scope,
             @Value("${trucode.auth.audience:}") String audience,
@@ -108,7 +107,7 @@ public class TruCodeAccessTokenProvider {
         }
 
         long expiresIn = 300;
-        Object expiry = response.get("expires_in");
+        Object expiry = response == null ? null : response.get("expires_in");
         if (expiry instanceof Number number) expiresIn = number.longValue();
         else if (expiry instanceof String value) {
             try { expiresIn = Long.parseLong(value); } catch (NumberFormatException ignored) { /* conservative default */ }
