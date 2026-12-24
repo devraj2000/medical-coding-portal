@@ -36,7 +36,7 @@ public class MsDrgAssignmentService {
         String grouper = required(result.grouperName(), "Grouper name");
         String version = required(result.grouperVersion(), "Grouper version");
         String source = required(result.sourceReference(), "Grouper source reference");
-        if (!List.of("PROPOSED", "FINAL", "REJECTED").contains(result.status()))
+        if (result.status() == null || !List.of("PROPOSED", "FINAL", "REJECTED").contains(result.status()))
             throw new IllegalArgumentException("Unsupported MS-DRG assignment status.");
 
         jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
