@@ -22,8 +22,9 @@ public class CodeSetImportService {
             "DIAGNOSIS_PROCEDURE_COMPATIBILITY");
     private final JdbcTemplate jdbc;
     private final CodeStructureValidator structure;
+    private final CmsIcdOrderFileAdapter cmsIcdAdapter;
 
-    public CodeSetImportService(JdbcTemplate jdbc, CodeStructureValidator structure) { this.jdbc = jdbc; this.structure = structure; }
+    public CodeSetImportService(JdbcTemplate jdbc, CodeStructureValidator structure, CmsIcdOrderFileAdapter cmsIcdAdapter) { this.jdbc = jdbc; this.structure = structure; this.cmsIcdAdapter = cmsIcdAdapter; }
 
     @Transactional
     public UUID createRelease(CodeSystem system, String label, java.time.LocalDate from,
@@ -52,21 +53,28 @@ public class CodeSetImportService {
 
     @Transactional
     public UUID stageCodes(UUID releaseId, String filename, byte[] source) {
-        return stage(releaseId, filename, source, "CODES");
+        return stage(releaseId, filename, source, "CODES", "UTF8_CSV", sha256(source));
+    }
+
+    @Transactional
+    public UUID stageCmsIcdOrderFile(UUID releaseId, String filename, byte[] source, CodeSystem system, String version) {
+        if (source == null) throw new IllegalArgumentException("CMS source file is required.");
+        byte[] normalized = cmsIcdAdapter.toNormalizedCsv(new java.io.ByteArrayInputStream(source), system, version);
+        return stage(releaseId, filename, normalized, "CODES", "CMS_ICD_ORDER_FIXED_WIDTH", sha256(source));
     }
 
     @Transactional
     public UUID stageRules(UUID releaseId, String filename, byte[] source) {
-        return stage(releaseId, filename, source, "RULES");
+        return stage(releaseId, filename, source, "RULES", "UTF8_CSV", sha256(source));
     }
 
-    private UUID stage(UUID releaseId, String filename, byte[] source, String kind) {
+    private UUID stage(UUID releaseId, String filename, byte[] source, String kind, String sourceFormat, String sourceChecksum) {
         UUID actor = requireAdmin();
         if (releaseId == null || source == null || source.length == 0 || source.length > 50_000_000)
             throw new IllegalArgumentException("Release and a non-empty source file up to 50 MB are required.");
         String safeName = safe(filename, 255);
         if (safeName.isBlank()) throw new IllegalArgumentException("Source filename is required.");
-        String checksum = sha256(source);
+        String checksum = sourceChecksum;
         Release release = jdbc.query("SELECT code_system,licence_class,approved,source_authority FROM coding_code_set_release WHERE id=?",
                 rs -> rs.next() ? new Release(rs.getString(1), rs.getString(2), rs.getBoolean(3), rs.getString(4)) : null, releaseId);
         if (release == null || release.approved()) throw new IllegalStateException("Release is missing or already approved.");
@@ -79,8 +87,8 @@ public class CodeSetImportService {
         jdbc.update("""
             INSERT INTO coding_import_batch(id,release_id,import_kind,source_filename,source_checksum,
               source_format,staged_count,status,created_by)
-            VALUES (?,?,?,?,?,'UTF8_CSV',0,'STAGED',?)
-            """, batch, releaseId, kind, safeName, checksum, actor);
+            VALUES (?,?,?,?,?,?,0,'STAGED',?)
+            """, batch, releaseId, kind, safeName, checksum, sourceFormat, actor);
         int line = 1;
         for (List<String> row : rows.subList(1, rows.size())) {
             line++;
