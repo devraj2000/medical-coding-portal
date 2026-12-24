@@ -20,6 +20,7 @@ class CmsHcpcsArchiveAdapterTest {
                 A0428,3,N,20270101,,Basic life support,Ambulance BLS
                 A0429,3,D,20270101,,Advanced life support,Ambulance ALS
                 A0430,3,N,20270401,,Future service,Future code
+                A0431,3,D,20270401,,Future deletion,Future deleted
                 B1,7,N,20270101,,New modifier,Modifier B1
                 D0120,3,N,20270101,,Dental description,Dental short
                 """;
@@ -29,7 +30,8 @@ class CmsHcpcsArchiveAdapterTest {
 
         assertTrue(normalized.contains("\"A0428\",true,true,\"Ambulance BLS\",\"Basic life support\""));
         assertTrue(normalized.contains("\"A0429\",false"));
-        assertTrue(normalized.contains("\"A0430\",false"));\n        assertTrue(normalized.contains("\"A0431\",true"));
+        assertTrue(normalized.contains("\"A0430\",false"));
+        assertTrue(normalized.contains("\"A0431\",true"));
         assertTrue(normalized.contains("\"B1\",true"));
         assertFalse(normalized.contains("D0120"));
         assertTrue(normalized.contains("CMS:HCPCS:hcpc2027_jan_anweb_v3.zip"));
