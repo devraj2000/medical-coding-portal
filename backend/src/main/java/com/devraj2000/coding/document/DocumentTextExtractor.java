@@ -10,11 +10,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 /** Extracts embedded text first and invokes configured Tesseract OCR only as a fallback. */
@@ -62,11 +65,42 @@ public class DocumentTextExtractor {
 
     private ExtractionResult extractImage(byte[] content) throws IOException {
         if (!ocrEnabled()) return new ExtractionResult(ExtractionStatus.UNSUPPORTED, null, List.of());
-        BufferedImage image = ImageIO.read(new ByteArrayInputStream(content));
-        if (image == null) throw new IOException("Image format could not be decoded.");
-        String text = normalize(ocr.recognize(toPng(image)));
+
+        List<String> pages = new ArrayList<>();
+        StringBuilder combined = new StringBuilder();
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
+            if (input == null) throw new IOException("Image format could not be decoded.");
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) throw new IOException("Image format could not be decoded.");
+
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, false, true);
+                int frameCount = reader.getNumImages(true);
+                if (frameCount < 1 || frameCount > MAX_PDF_PAGES) {
+                    throw new IOException("Image frame count is outside the supported range.");
+                }
+                for (int frame = 0; frame < frameCount; frame++) {
+                    BufferedImage image = reader.read(frame);
+                    if (image == null) throw new IOException("An image frame could not be decoded.");
+                    String pageText = normalize(ocr.recognize(toPng(image)));
+                    if (pageText.isBlank()) {
+                        throw new IOException("OCR did not produce readable text for every image frame.");
+                    }
+                    if (combined.length() + pageText.length() > MAX_EXTRACTED_CHARACTERS) {
+                        throw new IOException("Extracted document text exceeds the allowed size.");
+                    }
+                    pages.add(pageText);
+                    if (!combined.isEmpty()) combined.append('\n');
+                    combined.append(pageText);
+                }
+            } finally {
+                reader.dispose();
+            }
+        }
+        String text = combined.toString();
         requireText(text);
-        return new ExtractionResult(ExtractionStatus.COMPLETED, text, List.of(text));
+        return new ExtractionResult(ExtractionStatus.COMPLETED, text, List.copyOf(pages));
     }
 
     private ExtractionResult extractPdf(byte[] content) throws IOException {
