@@ -215,10 +215,10 @@ public class CodeSetImportService {
             if(ch=='"'){
                 if(quoted&&i+1<input.length()&&input.charAt(i+1)=='"'){cell.append('"');i++;}
                 else quoted=!quoted;
-            } else if((ch==','||ch=='\\n'||ch=='\\r')&&!quoted){
+            } else if((ch==','||ch=='\n'||ch=='\r')&&!quoted){
                 row.add(cell.toString());cell.setLength(0);
                 if(ch==',')continue;
-                if(ch=='\\r'&&i+1<input.length()&&input.charAt(i+1)=='\\n')i++;
+                if(ch=='\r'&&i+1<input.length()&&input.charAt(i+1)=='\n')i++;
                 rows.add(row);row=new ArrayList<>();
             } else cell.append(ch);
         }
