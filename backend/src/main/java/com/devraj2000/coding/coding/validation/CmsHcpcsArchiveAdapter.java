@@ -100,8 +100,9 @@ public class CmsHcpcsArchiveAdapter {
             LocalDate effective = parseDate(actionDate, i + 1);
             LocalDate termination = parseDate(terminationDate, i + 1);
             boolean actionEffective = effective == null || !effective.isAfter(releaseDate);
-            boolean deletionEffective = isDeleted(cell(row, actionIndex)) && actionEffective;
-            boolean active = !deletionEffective && actionEffective
+            boolean deletionAction = isDeleted(cell(row, actionIndex));
+            // A future-dated deletion does not deactivate a code before its effective date.
+            boolean active = (deletionAction ? !actionEffective : actionEffective)
                     && (termination == null || !termination.isBefore(releaseDate));
 
             String longDescription = cell(row, longIndex);
