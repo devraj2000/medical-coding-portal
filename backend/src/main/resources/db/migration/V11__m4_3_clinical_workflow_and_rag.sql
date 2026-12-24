@@ -1,5 +1,7 @@
 -- M4.3: persisted clinical AI runs, candidate workflow, immutable decisions and tenant-scoped RAG.
 CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS hstore;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 CREATE TABLE clinical_analysis_run (
     id UUID PRIMARY KEY,
