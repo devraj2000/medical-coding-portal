@@ -236,7 +236,8 @@ public class CodingWorkspaceView extends VerticalLayout {
                 }
                 results.add(new Paragraph("HUMAN REVIEW REQUIRED — TruCode description retrieval is reference information, not proof of code validity, release applicability, sequencing or payer compliance."));
                 if (workflowService.canReview()) {
-                    Button approveRun = new Button("Approve reviewed analysis", click -> {
+                    Button approveRun = new Button("Approve reviewed analysis");
+                    approveRun.addClickListener(click -> {
                         try {
                             workflowService.reviewRun(workflowResult.runId(), true,
                                     "Reviewer approved after independent verification.");
