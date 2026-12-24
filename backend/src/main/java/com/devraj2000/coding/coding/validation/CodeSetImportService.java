@@ -42,12 +42,11 @@ public class CodeSetImportService {
         String safeName = safe(filename, 255);
         if (safeName.isBlank()) throw new IllegalArgumentException("Source filename is required.");
         String checksum = sha256(source);
-        Release release = jdbc.query("SELECT code_system,licence_class,approved FROM coding_code_set_release WHERE id=?",
-                rs -> rs.next() ? new Release(rs.getString(1), rs.getString(2), rs.getBoolean(3)) : null, releaseId);
+        Release release = jdbc.query("SELECT code_system,licence_class,approved,source_authority FROM coding_code_set_release WHERE id=?",
+                rs -> rs.next() ? new Release(rs.getString(1), rs.getString(2), rs.getBoolean(3), rs.getString(4)) : null, releaseId);
         if (release == null || release.approved()) throw new IllegalStateException("Release is missing or already approved.");
-        if ("CPT".equals(release.codeSystem()) && !"LICENSED".equals(release.licenceClass())
-                && !"CUSTOMER_LICENSED".equals(release.licenceClass()))
-            throw new SecurityException("CPT imports require an AMA-authorised licensed source classification.");
+        if ("CPT".equals(release.codeSystem()) && (!Set.of("LICENSED","CUSTOMER_LICENSED").contains(release.licenceClass()) || !release.sourceAuthority().toUpperCase(Locale.ROOT).contains("AMA")))
+            throw new SecurityException("CPT imports require an AMA-authorised licensed source and AMA source authority.");
         List<List<String>> rows = parseCsv(new String(source, StandardCharsets.UTF_8));
         if (rows.size() < 2) throw new IllegalArgumentException("Source file must contain a header and at least one data row.");
         Map<String,Integer> header = header(rows.get(0));
