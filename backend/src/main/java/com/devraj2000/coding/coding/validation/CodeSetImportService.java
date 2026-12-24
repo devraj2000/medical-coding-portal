@@ -177,6 +177,7 @@ public class CodeSetImportService {
                 rs -> rs.next() ? rs.getObject(1, UUID.class) : null, auth.getName());
         if (userId == null) throw new SecurityException("Active administrator account not found.");
         return userId;
+    }
 
     private record Release(String codeSystem,String licenceClass,boolean approved,String sourceAuthority) {}
     private record Batch(UUID releaseId,String kind,String status,UUID createdBy,String codeSystem) {}
