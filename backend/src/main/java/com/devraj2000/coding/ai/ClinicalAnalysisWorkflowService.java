@@ -222,6 +222,7 @@ public class ClinicalAnalysisWorkflowService {
                     rs.getObject(2, UUID.class), auth) : null, auth.getName());
         if (actor == null) throw new SecurityException("Tenant-scoped user access required.");
         jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, actor.tenantId().toString());
+        jdbc.queryForObject("SELECT set_config('app.user_id', ?, true)", String.class, actor.userId().toString());
         return actor;
     }
 
