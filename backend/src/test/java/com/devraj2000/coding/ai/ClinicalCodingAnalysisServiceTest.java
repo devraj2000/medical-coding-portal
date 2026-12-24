@@ -42,6 +42,9 @@ class ClinicalCodingAnalysisServiceTest {
                 {"codeSystem":"ICD10CM","code":"J18.9","display":"Pneumonia",
                  "rationale":"No source evidence","codeSetRelease":"FY2026",
                  "evidence":[{"pageNumber":1,"excerpt":"not present in source"}]}
+                ,{"codeSystem":"ICD10CM","code":"J20.8","display":"Acute bronchitis",
+                 "rationale":"Mismatched release label","codeSetRelease":"FY2026-ALT",
+                 "evidence":[{"pageNumber":1,"excerpt":"acute bronchitis"}]}
               ],
               "clarificationQuestions":[],
               "limitations":[],
