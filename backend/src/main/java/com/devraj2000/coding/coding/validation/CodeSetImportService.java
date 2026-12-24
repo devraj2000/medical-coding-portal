@@ -23,8 +23,9 @@ public class CodeSetImportService {
     private final JdbcTemplate jdbc;
     private final CodeStructureValidator structure;
     private final CmsIcdOrderFileAdapter cmsIcdAdapter;
+    private final CmsHcpcsArchiveAdapter cmsHcpcsAdapter;
 
-    public CodeSetImportService(JdbcTemplate jdbc, CodeStructureValidator structure, CmsIcdOrderFileAdapter cmsIcdAdapter) { this.jdbc = jdbc; this.structure = structure; this.cmsIcdAdapter = cmsIcdAdapter; }
+    public CodeSetImportService(JdbcTemplate jdbc, CodeStructureValidator structure, CmsIcdOrderFileAdapter cmsIcdAdapter, CmsHcpcsArchiveAdapter cmsHcpcsAdapter) { this.jdbc = jdbc; this.structure = structure; this.cmsIcdAdapter = cmsIcdAdapter; this.cmsHcpcsAdapter = cmsHcpcsAdapter; }
 
     @Transactional
     public UUID createRelease(CodeSystem system, String label, java.time.LocalDate from,
@@ -64,6 +65,21 @@ public class CodeSetImportService {
         if (releaseSystem == null || !releaseSystem.equals(system.name())) throw new IllegalArgumentException("The CMS file code system must match the registered release.");
         byte[] normalized = cmsIcdAdapter.toNormalizedCsv(new java.io.ByteArrayInputStream(source), system, version);
         return stage(releaseId, filename, normalized, "CODES", "CMS_ICD_ORDER_FIXED_WIDTH", sha256(source));
+    }
+
+    @Transactional
+    public UUID stageCmsHcpcsArchive(UUID releaseId, String filename, byte[] archive) {
+        requireAdmin();
+        if (archive == null || archive.length == 0 || archive.length > 50_000_000)
+            throw new IllegalArgumentException("CMS HCPCS archive must be between 1 byte and 50 MB.");
+        String releaseSystem = jdbc.queryForObject(
+                "SELECT code_system FROM coding_code_set_release WHERE id=?", String.class, releaseId);
+        if (!CodeSystem.HCPCS.name().equals(releaseSystem))
+            throw new IllegalArgumentException("The CMS HCPCS archive requires an HCPCS release.");
+        java.time.LocalDate effectiveDate = jdbc.queryForObject(
+                "SELECT effective_from FROM coding_code_set_release WHERE id=?", java.time.LocalDate.class, releaseId);
+        byte[] normalized = cmsHcpcsAdapter.toNormalizedCsv(archive, filename, effectiveDate);
+        return stage(releaseId, filename, normalized, "CODES", "CMS_HCPCS_ANWEB_ZIP", sha256(archive));
     }
 
     @Transactional
