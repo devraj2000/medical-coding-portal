@@ -8,6 +8,8 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -42,6 +44,46 @@ class DocumentTextExtractorTest {
         byte[] pdf = pdfWithPages("", "");
         assertThrows(java.io.IOException.class,
             () -> extractor.extract("application/pdf", pdf));
+    }
+
+
+    @Test
+    void usesConfiguredOcrForRasterImages() throws Exception {
+        DocumentTextExtractor.OcrEngine fakeOcr = new DocumentTextExtractor.OcrEngine() {
+            @Override public boolean enabled() { return true; }
+            @Override public String recognize(byte[] pngBytes) { return "Patient history from OCR"; }
+        };
+        DocumentTextExtractor withOcr = new DocumentTextExtractor(fakeOcr, 200);
+        DocumentTextExtractor.ExtractionResult result =
+            withOcr.extract("image/png", pngImage());
+
+        assertEquals(DocumentTextExtractor.ExtractionStatus.COMPLETED, result.status());
+        assertTrue(result.text().contains("Patient history"));
+        assertEquals(1, result.pages().size());
+    }
+
+    @Test
+    void usesOcrForImageOnlyPdfPages() throws Exception {
+        DocumentTextExtractor.OcrEngine fakeOcr = new DocumentTextExtractor.OcrEngine() {
+            @Override public boolean enabled() { return true; }
+            @Override public String recognize(byte[] pngBytes) { return "Scanned assessment"; }
+        };
+        DocumentTextExtractor withOcr = new DocumentTextExtractor(fakeOcr, 150);
+        DocumentTextExtractor.ExtractionResult result =
+            withOcr.extract("application/pdf", pdfWithPages("", ""));
+
+        assertEquals(DocumentTextExtractor.ExtractionStatus.COMPLETED, result.status());
+        assertEquals(2, result.pages().size());
+        assertTrue(result.pages().get(0).contains("Scanned assessment"));
+        assertTrue(result.pages().get(1).contains("Scanned assessment"));
+    }
+
+    private static byte[] pngImage() throws Exception {
+        BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            ImageIO.write(image, "png", output);
+            return output.toByteArray();
+        }
     }
 
     private static byte[] pdfWithPages(String... pageTexts) throws Exception {
