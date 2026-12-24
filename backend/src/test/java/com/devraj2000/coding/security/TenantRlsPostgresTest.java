@@ -263,6 +263,34 @@ class TenantRlsPostgresTest {
     }
 
     @Test
+    void m43TablesHaveForcedTenantIsolationAndImmutableDecisionEvents() throws Exception {
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             PreparedStatement policies = admin.prepareStatement("""
+                SELECT count(*)
+                  FROM pg_class
+                 WHERE relname IN ('clinical_analysis_run', 'clinical_analysis_candidate',
+                                   'clinical_analysis_event', 'vector_store')
+                   AND relrowsecurity = TRUE AND relforcerowsecurity = TRUE
+                """);
+             ResultSet rs = policies.executeQuery()) {
+            assertTrue(rs.next());
+            assertEquals(4, rs.getInt(1), "All M4.3 persistence and vector tables must FORCE row-level security");
+        }
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             PreparedStatement trigger = admin.prepareStatement("""
+                SELECT count(*) FROM pg_trigger
+                 WHERE tgname = 'trg_clinical_analysis_event_append_only'
+                   AND NOT tgisinternal
+                """);
+             ResultSet rs = trigger.executeQuery()) {
+            assertTrue(rs.next());
+            assertEquals(1, rs.getInt(1), "Coder and reviewer decision events must be append-only");
+        }
+    }
+
+    @Test
     void extractionQueueClaimsOnlyCleanDocumentsWithinTenantAndPersistsPages() throws Exception {
         UUID extractionDocumentId = UUID.randomUUID();
         try (Connection admin = DriverManager.getConnection(
