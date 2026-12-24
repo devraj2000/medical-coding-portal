@@ -36,15 +36,18 @@ The application host/container must have the Tesseract executable and requested 
 - Human correction does not mutate machine-extracted text. The latest reviewed value is returned to the editor while the original and each revision remain in the database.
 - This increment does not yet include rendered PDF/image page previews, a revision-history browser, retention/deletion workflows, or production PHI approval.
 
-## M3.3 — Extraction quality increment (in progress)
+## M3.3 — Extraction quality and review usability
 
 The first M3.3 slice removes a document-loss issue for multi-page TIFF scans:
 - Multi-frame TIFF files are decoded frame-by-frame rather than silently extracting only the first frame.
 - Each TIFF frame is OCR-processed independently and returned as a separate page, preserving review navigation and evidence boundaries.
 - Frame count and aggregate extracted text remain bounded; an unreadable frame fails the extraction rather than being silently omitted.
 - A deterministic OCR test verifies that every frame is processed and retained.
+- The review dialog reports page count, non-empty page count, and extracted character count as transparent coverage indicators. These are not presented as OCR accuracy/confidence scores.
+- Reviewers can inspect the append-only correction history, including page, reviewer, timestamp, reason, previous text, and revised text. Access is tenant- and facility-scoped.
+- The machine-extracted text remains unchanged; human corrections continue to be stored separately with database-enforced append-only revision history.
 
-M3.3 is intentionally time-boxed. Next work is limited to reviewer-visible extraction quality signals and revision-history access that directly improve coder trust. Cosmetic UI work and broad infrastructure changes are deferred so implementation can move to M4 sooner.
+M3.3 intentionally excludes cosmetic redesign, rendered page-image previews, automated OCR confidence estimation, and broad infrastructure work. The next milestone is M4 business logic: clinical fact extraction, coding suggestions, TruCode-backed validation, and human coder decisions.
 
 ## Validation
 
