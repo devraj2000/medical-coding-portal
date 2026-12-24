@@ -35,6 +35,15 @@ public class TruCodeCptReferencePersistenceService {
         if (serviceDate == null) throw new IllegalArgumentException("Service date is required for CPT release resolution.");
         String code = rawCode.trim().toUpperCase(Locale.ROOT);
         Map<String, Object> response = truCode.getDescription(code, "CPT4", serviceDate);
+        return cacheResponse(code, serviceDate, response);
+    }
+
+    @Transactional
+    public Optional<CachedCptReference> cacheResponse(String rawCode, LocalDate serviceDate,
+                                                       Map<String, Object> response) {
+        if (rawCode == null || rawCode.isBlank() || serviceDate == null)
+            throw new IllegalArgumentException("CPT code and service date are required.");
+        String code = rawCode.trim().toUpperCase(Locale.ROOT);
         String returnedCode = value(response, "value");
         if (!code.equalsIgnoreCase(returnedCode)) {
             throw new IllegalStateException("TruCode returned a different CPT code; reference was not cached.");
