@@ -26,7 +26,7 @@ import java.util.UUID;
 @Service
 @ConditionalOnProperty(name = "app.rag.enabled", havingValue = "true")
 public class ClinicalKnowledgeRagService {
-    private static final int MAX_INDEX_BATCH = 30;
+    private static final int MAX_INDEX_BATCH = 8;
     private static final int MAX_CONTEXT_CHARS = 6_000;
 
     private final JdbcTemplate jdbc;
@@ -52,7 +52,7 @@ public class ClinicalKnowledgeRagService {
         LocalDate effectiveDate = serviceDate;
 
         List<KnowledgeChunk> candidates = jdbc.query("""
-            SELECT kc.id, kc.source_id, kc.chunk_text, kc.section,
+            SELECT kc.id, kc.source_id, left(kc.chunk_text, 1600) AS chunk_text, kc.section,
                    ks.source_version, ks.source_type, ks.jurisdiction,
                    ks.code_system, ks.licence_class, ks.checksum,
                    ks.effective_from, ks.effective_to
