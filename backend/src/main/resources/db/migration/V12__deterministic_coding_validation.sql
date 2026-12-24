@@ -1,6 +1,8 @@
--- M4.4 / PR17. Versioned source-governed reference data; no guessed clinical rules are seeded.
+-- M4.4 / PR17. Use a dedicated release table: V2 already owns code_set_release for
+-- the original encounter workflow and code_candidate foreign keys. Keep that legacy
+-- table intact while the deterministic engine uses this richer, governed catalogue.
 CREATE EXTENSION IF NOT EXISTS btree_gist;
-CREATE TABLE code_set_release (
+CREATE TABLE coding_code_set_release (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
  code_system VARCHAR(20) NOT NULL CHECK(code_system IN ('ICD10CM','CPT','HCPCS','ICD10PCS')),
  release_label VARCHAR(120) NOT NULL,effective_from DATE NOT NULL,effective_through DATE,
@@ -15,15 +17,15 @@ CREATE TABLE code_set_release (
    daterange(effective_from,COALESCE(effective_through,'infinity'::date),'[]') WITH &&)
    WHERE (approved=TRUE)
 );
-CREATE INDEX idx_code_set_release_effective ON code_set_release(code_system,effective_from,effective_through) WHERE approved=TRUE;
+CREATE INDEX idx_coding_code_set_release_effective ON coding_code_set_release(code_system,effective_from,effective_through) WHERE approved=TRUE;
 CREATE TABLE coding_reference_code (
- release_id UUID NOT NULL REFERENCES code_set_release(id),code VARCHAR(16) NOT NULL,
+ release_id UUID NOT NULL REFERENCES coding_code_set_release(id),code VARCHAR(16) NOT NULL,
  active BOOLEAN NOT NULL DEFAULT TRUE,billable BOOLEAN,short_description VARCHAR(500),
  source_reference VARCHAR(500) NOT NULL,PRIMARY KEY(release_id,code)
 );
 CREATE INDEX idx_coding_reference_code_code ON coding_reference_code(code);
 CREATE TABLE coding_rule (
- id UUID PRIMARY KEY DEFAULT gen_random_uuid(),release_id UUID NOT NULL REFERENCES code_set_release(id),
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),release_id UUID NOT NULL REFERENCES coding_code_set_release(id),
  rule_type VARCHAR(50) NOT NULL CHECK(rule_type IN ('EXCLUDES1','EXCLUDES2','INCLUSION_NOTE','EXCLUSION_NOTE','ADDITIONAL_CODE_REQUIRED','SEQUENCE_BEFORE','DIAGNOSIS_PROCEDURE_COMPATIBILITY')),
  code VARCHAR(16) NOT NULL,related_code VARCHAR(16),required_code VARCHAR(16),sequence_before_code VARCHAR(16),
  compatibility_allowed BOOLEAN,rule_text TEXT NOT NULL,source_reference VARCHAR(500) NOT NULL,
@@ -36,6 +38,6 @@ CREATE TABLE coding_rule (
 );
 CREATE INDEX idx_coding_rule_release_code ON coding_rule(release_id,code) WHERE approved=TRUE;
 CREATE INDEX idx_coding_rule_release_related ON coding_rule(release_id,related_code) WHERE approved=TRUE;
-COMMENT ON TABLE code_set_release IS 'Approved source- and licence-governed release windows; GiST exclusion prevents overlapping approved windows per system.';
+COMMENT ON TABLE coding_code_set_release IS 'Approved source- and licence-governed deterministic code-set releases; separate from legacy workflow release records.';
 COMMENT ON TABLE coding_reference_code IS 'Code membership/status for one exact release; import only permitted authoritative content.';
 COMMENT ON TABLE coding_rule IS 'Source-backed release-specific coding rules; never populate from model-generated or unverified rules.';
