@@ -28,3 +28,13 @@ CREATE POLICY document_text_revision_tenant_isolation ON document_text_revision
 
 COMMENT ON TABLE document_text_revision IS
     'Append-only history of human corrections to extracted text. Machine-extracted text remains unchanged.';
+
+CREATE FUNCTION prevent_document_text_revision_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'document_text_revision is append-only';
+END;
+$$;
+CREATE TRIGGER trg_document_text_revision_append_only
+    BEFORE UPDATE OR DELETE ON document_text_revision
+    FOR EACH ROW EXECUTE FUNCTION prevent_document_text_revision_mutation();
