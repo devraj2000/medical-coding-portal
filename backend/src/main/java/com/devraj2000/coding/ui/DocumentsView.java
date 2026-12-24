@@ -37,7 +37,7 @@ public class DocumentsView extends VerticalLayout {
         setSizeFull();
 
         add(new Span("RECORDS / DOCUMENTS"), new H2("Clinical documents"),
-            new Paragraph("Documents are encrypted, quarantined and malware-scanned before text extraction. PDF and DOCX text extraction runs asynchronously; image OCR is not enabled yet."));
+            new Paragraph("Documents are encrypted, quarantined and malware-scanned before text extraction. PDF and DOCX extraction runs asynchronously. Scanned PDFs and PNG/JPEG/TIFF files use Tesseract OCR when the OCR runtime is installed and explicitly enabled."));
 
         encounter.setWidth("min(100%, 32rem)");
         encounter.setItemLabelGenerator(option -> "Encounter " + option.id());
@@ -77,7 +77,7 @@ public class DocumentsView extends VerticalLayout {
         configureGrid();
         Button refresh = new Button("Refresh status", event -> refreshDocuments());
         Div guidance = new Div(new Span("Processing controls"),
-            new Paragraph("Only documents marked AVAILABLE after a clean ClamAV scan enter text extraction. PDF page text and DOCX document text are stored under tenant isolation. Image files and image-only PDFs require an OCR provider; they are not treated as successfully extracted."));
+            new Paragraph("Only documents marked AVAILABLE after a clean ClamAV scan enter text extraction. PDF page text and DOCX document text are stored under tenant isolation. Scanned PDFs and raster images use the optional Tesseract OCR provider. If OCR is disabled or unavailable, those records remain failed or unsupported rather than being marked as extracted."));
         guidance.addClassName("notice-panel");
 
         add(encounter, upload, refresh, grid, guidance);
