@@ -11,6 +11,7 @@ spring:
     vectorstore:
       pgvector:
         initialize-schema: false
+        schema-validation: true
         table-name: vector_store
         index-type: HNSW
         distance-type: COSINE_DISTANCE
