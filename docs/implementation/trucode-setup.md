@@ -1,22 +1,35 @@
-# TruCode local setup and verification
+# TruCode M5.1 — sandbox connectivity verification
 
-## 1. Obtain the authentication contract
+## Scope
 
-Before enabling the integration, obtain the vendor-approved authentication specification from TruCode. Confirm all of the following:
+M5.1 hardens and verifies only the two vendor-documented read operations:
+- `GET /Code/GetMetadata`
+- `GET /Code/GetDescription`
 
-- Token endpoint URL for the selected environment.
-- Whether the client uses form-encoded body credentials, HTTP Basic authentication, or another approved method.
-- Required grant type, scopes/audience and any additional parameters.
-- Exact token response field names and lifetime semantics.
-- Whether a customer/tenant identifier is required, and the exact header or parameter name.
-- Whether the API expects any additional subscription/API key header.
-- Approved production and staging base URLs.
+It does not enable undocumented code search, edits, encoder research, or DRG grouping.
 
-The current PDFs establish the code metadata and description operations, but not these authentication details. Do not guess them or enable the integration in production based on the provisional token implementation.
+## Vendor contract gate
 
-## 2. Configure environment variables
+Before using credentials, obtain written confirmation from TruCode for the exact token URL, grant type, client authentication method (BODY or BASIC), scopes/audience, token response field, customer identifier placement, API base URL, and permitted test environment. The application does not infer or probe these values.
 
-Example PowerShell session (replace placeholders with vendor-issued values; do not paste real secrets into source files):
+## Configuration
+
+All values are server-side environment variables. Legacy defaults preserve form-body client credentials and `access_token`, but these are not vendor-verified defaults.
+
+| Variable | Purpose |
+|---|---|
+| `TRUCODE_ENABLED` | Explicit feature switch; false by default |
+| `TRUCODE_API_BASE_URL` | Approved HTTPS v3 base URL |
+| `TRUCODE_TOKEN_URI` | Vendor-confirmed token endpoint |
+| `TRUCODE_CLIENT_ID`, `TRUCODE_CLIENT_SECRET` | Credentials from secret manager |
+| `TRUCODE_GRANT_TYPE` | Vendor-confirmed grant type |
+| `TRUCODE_AUTH_METHOD` | `BODY` or `BASIC`, only as vendor specifies |
+| `TRUCODE_SCOPE`, `TRUCODE_AUDIENCE` | Optional vendor-confirmed token parameters |
+| `TRUCODE_TOKEN_RESPONSE_FIELD` | Vendor-confirmed access-token response key |
+| `TRUCODE_CUSTOMER_ID` | Customer identifier, if required |
+| `TRUCODE_CUSTOMER_HEADER_NAME` | Exact vendor-confirmed customer header; blank means do not send |
+
+Example PowerShell (replace placeholders; never commit values):
 
 ```powershell
 $env:TRUCODE_ENABLED = "true"
@@ -24,33 +37,27 @@ $env:TRUCODE_API_BASE_URL = "https://wsstage.trucode.com/v3"
 $env:TRUCODE_TOKEN_URI = "<vendor-confirmed-token-url>"
 $env:TRUCODE_CLIENT_ID = "<client-id>"
 $env:TRUCODE_CLIENT_SECRET = "<client-secret>"
+$env:TRUCODE_AUTH_METHOD = "BODY" # or BASIC, only per vendor contract
+$env:TRUCODE_SCOPE = "<confirmed-scope>"
+$env:TRUCODE_AUDIENCE = "<confirmed-audience>"
+$env:TRUCODE_TOKEN_RESPONSE_FIELD = "access_token"
 $env:TRUCODE_CUSTOMER_ID = "<customer-id>"
+$env:TRUCODE_CUSTOMER_HEADER_NAME = "<confirmed-header-name>"
 ```
 
-The current implementation sends `grant_type`, `client_id`, and `client_secret` as an `application/x-www-form-urlencoded` request body and expects `access_token` with optional `expires_in`. This is provisional and must be reconciled with the confirmed vendor contract before use.
+Omit optional variables when the vendor contract does not require them.
 
-## 3. Start the application
+## Verification
 
-Configure PostgreSQL as described in the root README, then run:
+1. Run `mvn -B clean verify`.
+2. Configure only vendor-approved staging credentials and a non-PHI sample code.
+3. Invoke `TruCodeConnectivityVerifier.verify(code, codeType, serviceDate)` from an authorized operational/admin action or integration test. It calls metadata then description and checks returned code identity.
+4. Repeat with a service date and confirm date semantics with TruCode.
+5. Verify invalid credentials, expired tokens, 4xx/5xx responses, and network timeouts fail closed.
+6. Review logs to ensure tokens, secrets, patient data, and raw vendor payloads are not emitted.
 
-```powershell
-mvn -B clean verify
-mvn spring-boot:run
-```
+The verifier is deliberately not an application-startup probe: deployments must not make an external vendor dependency a startup requirement. A successful mocked test proves request construction only; live sandbox verification requires credentials and vendor-approved test data.
 
-Open `http://localhost:8080/coding`.
+## Not in M5.1
 
-## 4. Verify the integration in the vendor-approved environment
-
-1. Confirm the application starts with `TRUCODE_ENABLED=true`.
-2. Use **View code metadata** and confirm the response matches the vendor's documented code types and validation metadata.
-3. Use a vendor-approved test code and code type with **Look up description**.
-4. Repeat with a service date and verify that the date is passed using the vendor-documented format.
-5. Verify invalid codes, unavailable service, invalid credentials and expired tokens fail safely.
-6. Confirm application logs do not contain client secrets, bearer tokens, patient data or raw vendor error bodies.
-
-Do not use real patient information for connectivity tests.
-
-## 5. Remaining encoder scope
-
-The supplied API documents cover only metadata and description lookup. Code search, edit operations, encoder research/reference and DRG analysis require separate vendor-approved API documentation. The placeholder adapter must remain disabled for those capabilities until the corresponding contracts are implemented and tested.
+The supplied API PDFs do not define search, edit, encoder research/reference, or DRG operations. Those remain unavailable until separately documented, licensed, and tested.
