@@ -4,6 +4,8 @@ import com.devraj2000.coding.document.DocumentService;
 import com.devraj2000.coding.encoder.trucode.TruCodeCodeService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.ai.tokenizer.JTokkitTokenCountEstimator;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -22,12 +24,14 @@ import java.util.UUID;
 @Service
 public class ClinicalCodingAnalysisService {
     private static final int MAX_PAGES = 1_000;
-    private static final int MAX_EVIDENCE_CHARACTERS = 30_000;
-
+    
     private final DocumentService documents;
     private final OpenAIResponsesClient openAi;
     private final TruCodeCodeService truCode;
+    private final JTokkitTokenCountEstimator tokenEstimator = new JTokkitTokenCountEstimator();
+    private ClinicalKnowledgeRagService ragService;
 
+    @Autowired
     public ClinicalCodingAnalysisService(
             DocumentService documents,
             OpenAIResponsesClient openAi,
@@ -35,6 +39,11 @@ public class ClinicalCodingAnalysisService {
         this.documents = documents;
         this.openAi = openAi;
         this.truCode = truCode;
+    }
+
+    @Autowired(required = false)
+    void setRagService(ClinicalKnowledgeRagService ragService) {
+        this.ragService = ragService;
     }
 
     public boolean isEnabled() {
@@ -50,17 +59,11 @@ public class ClinicalCodingAnalysisService {
         }
 
         Map<Integer, String> pageText = new HashMap<>();
-        StringBuilder evidence = new StringBuilder();
         for (DocumentService.ExtractedPage page : pages) {
             if (page.text() == null || page.text().isBlank()) continue;
             pageText.put(page.pageNumber(), page.text());
-            String block = "PAGE " + page.pageNumber() + ":\n" + page.text() + "\n\n";
-            if (evidence.length() + block.length() > MAX_EVIDENCE_CHARACTERS) {
-                throw new IllegalArgumentException("Selected document exceeds the AI analysis context limit.");
-            }
-            evidence.append(block);
         }
-        if (evidence.isEmpty()) throw new IllegalArgumentException("No readable page text is available.");
+        if (pageText.isEmpty()) throw new IllegalArgumentException("No readable page text is available.");
 
         String release = releaseContext == null ? "" : releaseContext.trim();
         String enrichedQuestion = (question == null || question.isBlank()
@@ -71,7 +74,14 @@ public class ClinicalCodingAnalysisService {
                 + (release.isBlank() ? "not supplied; do not propose code candidates" : release)
                 + "\nDo not infer a release or treat a release label as proof of code validity.";
 
-        OpenAIResponsesClient.AnalysisResponse response = openAi.analyse(evidence.toString(), enrichedQuestion);
+        String ragContext = ragService == null ? "" : ragService.retrieve(enrichedQuestion, serviceDate);
+        String selectedEvidence = selectRelevantEvidence(pages, enrichedQuestion);
+        String combinedContext = selectedEvidence;
+        if (!ragContext.isBlank()) {
+            combinedContext += "\n\nLICENSED CODING REFERENCE CONTEXT (reference only; not patient evidence):\n"
+                    + truncateByTokens(ragContext, 700);
+        }
+        OpenAIResponsesClient.AnalysisResponse response = openAi.analyse(combinedContext, enrichedQuestion);
         JsonNode analysis = response.analysis();
 
         List<ClinicalFact> facts = new ArrayList<>();
@@ -114,7 +124,59 @@ public class ClinicalCodingAnalysisService {
         return new AnalysisResult(
                 response.responseId(), response.model(), safeText(analysis.path("summary").asText(), 4_000),
                 List.copyOf(facts), List.copyOf(candidates), List.copyOf(questions),
-                List.copyOf(limitations), response.inputTokens(), response.outputTokens(), true);
+                List.copyOf(limitations), response.inputTokens(), response.outputTokens(),
+                response.estimatedInputTokens(), response.temperature(), true);
+    }
+
+    private String selectRelevantEvidence(List<DocumentService.ExtractedPage> pages, String query) {
+        List<String> terms = java.util.Arrays.stream(query.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"))
+                .filter(term -> term.length() > 2)
+                .filter(term -> !java.util.Set.of("the", "and", "for", "with", "from", "suggest", "extract",
+                        "clinical", "clinically", "document", "possible", "candidate", "code", "codes").contains(term))
+                .distinct().toList();
+        List<EvidenceChunk> chunks = new ArrayList<>();
+        for (DocumentService.ExtractedPage page : pages) {
+            if (page.text() == null || page.text().isBlank()) continue;
+            String pageText = page.text().trim();
+            for (int start = 0; start < pageText.length() && chunks.size() < 500; start += 1_250) {
+                int end = Math.min(pageText.length(), start + 1_400);
+                String excerpt = pageText.substring(start, end).trim();
+                if (!excerpt.isBlank()) {
+                    String normalized = excerpt.toLowerCase(Locale.ROOT);
+                    int score = (int) terms.stream().filter(normalized::contains).count();
+                    chunks.add(new EvidenceChunk(page.pageNumber(), start, excerpt, score));
+                }
+                if (end == pageText.length()) break;
+            }
+        }
+        chunks.sort(java.util.Comparator.comparingInt(EvidenceChunk::score).reversed()
+                .thenComparingInt(EvidenceChunk::pageNumber).thenComparingInt(EvidenceChunk::offset));
+        StringBuilder selected = new StringBuilder();
+        int budget = 4_000;
+        int usedTokens = 0;
+        for (EvidenceChunk chunk : chunks) {
+            String block = "PAGE " + chunk.pageNumber() + " EXCERPT:\\n" + chunk.text() + "\\n\\n";
+            int blockTokens = tokenEstimator.estimate(block);
+            if (usedTokens + blockTokens <= budget) {
+                selected.append(block);
+                usedTokens += blockTokens;
+            }
+        }
+        if (selected.isEmpty()) throw new IllegalArgumentException("No document evidence fits the configured token budget.");
+        return selected.toString();
+    }
+
+    private record EvidenceChunk(int pageNumber, int offset, String text, int score) {}
+
+    private String truncateByTokens(String text, int maxTokens) {
+        if (tokenEstimator.estimate(text) <= maxTokens) return text;
+        int chars = Math.min(text.length(), maxTokens * 3);
+        String shortened = text.substring(0, chars);
+        while (chars > 0 && tokenEstimator.estimate(shortened) > maxTokens) {
+            chars = Math.max(0, chars - 250);
+            shortened = text.substring(0, chars);
+        }
+        return shortened;
     }
 
     private ReferenceResult lookupTruCode(String system, String code, LocalDate serviceDate) {
@@ -202,5 +264,6 @@ public class ClinicalCodingAnalysisService {
     public record AnalysisResult(String responseId, String model, String summary,
                                  List<ClinicalFact> facts, List<CodeCandidate> candidates,
                                  List<String> clarificationQuestions, List<String> limitations,
-                                 int inputTokens, int outputTokens, boolean requiresHumanReview) {}
+                                 int inputTokens, int outputTokens, int estimatedInputTokens,
+                                 double temperature, boolean requiresHumanReview) {}
 }

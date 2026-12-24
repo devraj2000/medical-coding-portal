@@ -33,7 +33,7 @@ class TenantRlsPostgresTest {
 
     @Container
     static final PostgreSQLContainer<?> postgres =
-        new PostgreSQLContainer<>("postgres:16-alpine")
+        new PostgreSQLContainer<>("pgvector/pgvector:pg16")
             .withDatabaseName("medical_coding")
             .withUsername("migration_owner")
             .withPassword("migration-password");
@@ -259,6 +259,121 @@ class TenantRlsPostgresTest {
                     "Revision history must reject updates even for the owning tenant");
             }
             runtime.rollback();
+        }
+    }
+
+    @Test
+    void m43TablesHaveForcedTenantIsolationAndImmutableDecisionEvents() throws Exception {
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             PreparedStatement policies = admin.prepareStatement("""
+                SELECT count(*)
+                  FROM pg_class
+                 WHERE relname IN ('clinical_analysis_run', 'clinical_analysis_candidate',
+                                   'clinical_analysis_event', 'vector_store')
+                   AND relrowsecurity = TRUE AND relforcerowsecurity = TRUE
+                """);
+             ResultSet rs = policies.executeQuery()) {
+            assertTrue(rs.next());
+            assertEquals(4, rs.getInt(1), "All M4.3 persistence and vector tables must FORCE row-level security");
+        }
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             PreparedStatement trigger = admin.prepareStatement("""
+                SELECT count(*) FROM pg_trigger
+                 WHERE tgname IN ('trg_clinical_analysis_event_append_only',
+                                  'trg_clinical_analysis_event_actor',
+                                  'trg_clinical_analysis_candidate_immutable',
+                                  'trg_clinical_analysis_run_payload_immutable')
+                   AND NOT tgisinternal
+                """);
+             ResultSet rs = trigger.executeQuery()) {
+            assertTrue(rs.next());
+            assertEquals(4, rs.getInt(1), "Analysis payloads, candidates and decision events must be immutable");
+        }
+    }
+
+    @Test
+    void m43AnalysisPayloadCandidatesAndEventsAreProtected() throws Exception {
+        UUID runId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+            admin.setAutoCommit(false);
+            try (PreparedStatement actor = admin.prepareStatement("SELECT set_config('app.user_id', ?, true)")) {
+                actor.setString(1, USER_A.toString());
+                actor.execute();
+            }
+            try (PreparedStatement run = admin.prepareStatement("""
+                    INSERT INTO clinical_analysis_run
+                      (id, tenant_id, document_id, encounter_id, requested_by,
+                       model_version, prompt_version, schema_version, temperature, summary)
+                    VALUES (?, ?, ?, ?, ?, 'test-model', 'test-prompt', 'test-schema', 0.1, 'Synthetic summary')
+                    """)) {
+                run.setObject(1, runId); run.setObject(2, TENANT_A); run.setObject(3, DOC_A);
+                run.setObject(4, ENCOUNTER_A); run.setObject(5, USER_A);
+                assertEquals(1, run.executeUpdate());
+            }
+            try (PreparedStatement candidate = admin.prepareStatement("""
+                    INSERT INTO clinical_analysis_candidate
+                      (id, tenant_id, analysis_run_id, code_system, code, display,
+                       rationale, code_set_release, evidence, trucode_status)
+                    VALUES (?, ?, ?, 'ICD10CM', 'J20.9', 'Synthetic code',
+                            'Synthetic rationale', 'FY2026', '[]'::jsonb, 'TRUCODE_UNAVAILABLE')
+                    """)) {
+                candidate.setObject(1, candidateId); candidate.setObject(2, TENANT_A); candidate.setObject(3, runId);
+                assertEquals(1, candidate.executeUpdate());
+            }
+            try (PreparedStatement event = admin.prepareStatement("""
+                    INSERT INTO clinical_analysis_event
+                      (id, tenant_id, analysis_run_id, actor_user_id, event_type, reason)
+                    VALUES (?, ?, ?, ?, 'ANALYSIS_CREATED', 'Synthetic test event')
+                    """)) {
+                event.setObject(1, UUID.randomUUID()); event.setObject(2, TENANT_A);
+                event.setObject(3, runId); event.setObject(4, USER_A);
+                assertEquals(1, event.executeUpdate());
+            }
+            admin.commit();
+
+            try (PreparedStatement updateCandidate = admin.prepareStatement(
+                    "UPDATE clinical_analysis_candidate SET code = 'J18.9' WHERE id = ?")) {
+                updateCandidate.setObject(1, candidateId);
+                assertEquals("P0001", assertThrows(SQLException.class, updateCandidate::executeUpdate).getSQLState());
+                admin.rollback();
+            }
+            try (PreparedStatement updatePayload = admin.prepareStatement(
+                    "UPDATE clinical_analysis_run SET summary = 'tampered' WHERE id = ?")) {
+                updatePayload.setObject(1, runId);
+                assertEquals("P0001", assertThrows(SQLException.class, updatePayload::executeUpdate).getSQLState());
+                admin.rollback();
+            }
+            try (PreparedStatement updateEvent = admin.prepareStatement(
+                    "UPDATE clinical_analysis_event SET reason = 'tampered' WHERE analysis_run_id = ?")) {
+                updateEvent.setObject(1, runId);
+                assertEquals("P0001", assertThrows(SQLException.class, updateEvent::executeUpdate).getSQLState());
+                admin.rollback();
+            }
+            try (PreparedStatement closeRun = admin.prepareStatement(
+                    "UPDATE clinical_analysis_run SET status = 'APPROVED' WHERE id = ?")) {
+                closeRun.setObject(1, runId);
+                assertEquals(1, closeRun.executeUpdate(), "Only workflow status may change on a persisted run");
+            }
+            admin.commit();
+            admin.setAutoCommit(false);
+            try (PreparedStatement actor = admin.prepareStatement("SELECT set_config('app.user_id', ?, true)")) {
+                actor.setString(1, USER_A.toString());
+                actor.execute();
+            }
+            try (PreparedStatement spoofed = admin.prepareStatement("""
+                    INSERT INTO clinical_analysis_event
+                      (id, tenant_id, analysis_run_id, actor_user_id, event_type)
+                    VALUES (?, ?, ?, ?, 'ANALYSIS_CREATED')
+                    """)) {
+                spoofed.setObject(1, UUID.randomUUID()); spoofed.setObject(2, TENANT_A);
+                spoofed.setObject(3, runId); spoofed.setObject(4, USER_B);
+                assertEquals("P0001", assertThrows(SQLException.class, spoofed::executeUpdate).getSQLState());
+            }
+            admin.rollback();
         }
     }
 

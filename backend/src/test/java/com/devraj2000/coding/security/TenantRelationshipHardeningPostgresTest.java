@@ -28,7 +28,7 @@ class TenantRelationshipHardeningPostgresTest {
     private static final UUID FACILITY_B = UUID.fromString("83000000-0000-4000-8000-000000000002");
 
     @Container
-    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("pgvector/pgvector:pg16")
         .withDatabaseName("medical_coding")
         .withUsername("migration_owner")
         .withPassword("migration-password");

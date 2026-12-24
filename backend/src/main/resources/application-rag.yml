@@ -1,20 +1,27 @@
-# Template only: add a Spring AI release compatible with Spring Boot 3.5.7
-# and its pgvector starter before activating this profile.
+# Activate with SPRING_PROFILES_ACTIVE=rag. Requires pgvector extension and approved OpenAI embedding credentials.
 spring:
   ai:
+    model:
+      embedding: openai
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      embedding:
+        model: text-embedding-3-small
+        dimensions: 1536
     vectorstore:
       pgvector:
         initialize-schema: false
+        schema-validation: true
+        table-name: vector_store
         index-type: HNSW
         distance-type: COSINE_DISTANCE
-        dimensions: ${EMBEDDING_DIMENSIONS:1536}
-        max-document-batch-size: 100
+        dimensions: 1536
+        max-document-batch-size: 30
 app:
   rag:
-    enabled: ${RAG_ENABLED:false}
+    enabled: ${RAG_ENABLED:true}
+    vector-top-k: ${RAG_VECTOR_TOP_K:8}
+    similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.62}
     enforce-effective-date: true
     enforce-license-policy: true
     reject-unversioned-sources: true
-    vector-top-k: 30
-    keyword-top-k: 30
-    rerank-top-k: 8

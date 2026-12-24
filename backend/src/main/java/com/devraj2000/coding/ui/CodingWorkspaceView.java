@@ -3,6 +3,7 @@ package com.devraj2000.coding.ui;
 import com.devraj2000.coding.encoder.trucode.TruCodeCodeService;
 import com.devraj2000.coding.document.DocumentService;
 import com.devraj2000.coding.ai.ClinicalCodingAnalysisService;
+import com.devraj2000.coding.ai.ClinicalAnalysisWorkflowService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vaadin.flow.component.button.Button;
@@ -30,13 +31,16 @@ public class CodingWorkspaceView extends VerticalLayout {
     private final ObjectMapper objectMapper;
     private final DocumentService documents;
     private final ClinicalCodingAnalysisService analysisService;
+    private final ClinicalAnalysisWorkflowService workflowService;
 
     public CodingWorkspaceView(TruCodeCodeService truCode, ObjectMapper objectMapper,
-                               DocumentService documents, ClinicalCodingAnalysisService analysisService) {
+                               DocumentService documents, ClinicalCodingAnalysisService analysisService,
+                               ClinicalAnalysisWorkflowService workflowService) {
         this.truCode = truCode;
         this.objectMapper = objectMapper;
         this.documents = documents;
         this.analysisService = analysisService;
+        this.workflowService = workflowService;
         addClassName("page");
 
         add(new Span("CODING / WORKSPACE"), new H2("TruCode reference lookup"),
@@ -160,12 +164,15 @@ public class CodingWorkspaceView extends VerticalLayout {
             results.removeAll();
             results.add(new Paragraph("Analysing document evidence…"));
             try {
-                ClinicalCodingAnalysisService.AnalysisResult result = analysisService.analyse(
+                ClinicalAnalysisWorkflowService.WorkflowResult workflowResult = workflowService.analyseAndPersist(
                         selected.id(), question.getValue(), releases.getValue(), analysisDate.getValue());
+                ClinicalCodingAnalysisService.AnalysisResult result = workflowResult.analysis();
                 results.removeAll();
                 results.add(new H3("AI-generated summary"), new Paragraph(result.summary()),
-                        new Paragraph("Model: " + result.model() + " · Response: " + result.responseId()
-                                + " · Tokens: " + result.inputTokens() + " in / " + result.outputTokens() + " out"));
+                        new Paragraph("Run: " + workflowResult.runId() + " · Model: " + result.model()
+                                + " · Estimated input: " + result.estimatedInputTokens()
+                                + " · Actual input/output: " + result.inputTokens() + "/" + result.outputTokens()
+                                + " · Temperature: " + result.temperature()));
 
                 results.add(new H3("Clinical facts"));
                 if (result.facts().isEmpty()) {
@@ -196,6 +203,23 @@ public class CodingWorkspaceView extends VerticalLayout {
                     candidates.addColumn(item -> item.truCodeDescription().isBlank()
                             ? "—" : item.truCodeDescription()).setHeader("Vendor description");
                     candidates.addColumn(item -> evidenceLabel(item.evidence())).setHeader("Evidence");
+                    java.util.Map<ClinicalCodingAnalysisService.CodeCandidate, UUID> candidateIds =
+                            new java.util.IdentityHashMap<>();
+                    for (int i = 0; i < result.candidates().size(); i++) {
+                        candidateIds.put(result.candidates().get(i), workflowResult.candidateIds().get(i));
+                    }
+                    candidates.addComponentColumn(item -> {
+                        UUID candidateId = candidateIds.get(item);
+                        HorizontalLayout actions = new HorizontalLayout();
+                        Button accept = new Button("Accept", click -> recordCandidateDecision(candidateId,
+                                ClinicalAnalysisWorkflowService.Decision.ACCEPTED, "", "Accepted by coder."));
+                        Button reject = new Button("Reject", click -> recordCandidateDecision(candidateId,
+                                ClinicalAnalysisWorkflowService.Decision.REJECTED, "", "Rejected by coder."));
+                        Button edit = new Button("Edit", click -> showCandidateEditDialog(candidateId, item.code()));
+                        Button clarify = new Button("Clarify", click -> showClarificationDialog(candidateId));
+                        actions.add(accept, reject, edit, clarify);
+                        return actions;
+                    }).setHeader("Coder decision");
                     candidates.setItems(result.candidates());
                     candidates.setAllRowsVisible(true);
                     candidates.setWidthFull();
@@ -211,6 +235,20 @@ public class CodingWorkspaceView extends VerticalLayout {
                     result.limitations().forEach(item -> results.add(new Paragraph("• " + item)));
                 }
                 results.add(new Paragraph("HUMAN REVIEW REQUIRED — TruCode description retrieval is reference information, not proof of code validity, release applicability, sequencing or payer compliance."));
+                if (workflowService.canReview()) {
+                    Button approveRun = new Button("Approve reviewed analysis");
+                    approveRun.addClickListener(click -> {
+                        try {
+                            workflowService.reviewRun(workflowResult.runId(), true,
+                                    "Reviewer approved after independent verification.");
+                            Notification.show("Analysis approved and audit event recorded.", 3500, Notification.Position.MIDDLE);
+                            approveRun.setEnabled(false);
+                        } catch (Exception ex) {
+                            Notification.show("Approval blocked: complete coder decisions and use a different reviewer.", 4500, Notification.Position.MIDDLE);
+                        }
+                    });
+                    results.add(approveRun);
+                }
             } catch (Exception ex) {
                 results.removeAll();
                 results.add(new Paragraph("Analysis could not be completed. Verify document access, AI configuration and provider availability. No coding decision was saved."));
@@ -222,6 +260,50 @@ public class CodingWorkspaceView extends VerticalLayout {
 
         panel.add(document, releases, analysisDate, question, analyse, results);
         return panel;
+    }
+
+    private void recordCandidateDecision(UUID candidateId,
+                                          ClinicalAnalysisWorkflowService.Decision decision,
+                                          String revisedCode, String reason) {
+        try {
+            workflowService.recordCandidateDecision(candidateId, decision, revisedCode, reason);
+            Notification.show("Coder decision saved to the audit history.", 3000, Notification.Position.MIDDLE);
+        } catch (Exception ex) {
+            Notification.show("Decision could not be saved. Check role and run status.", 4000, Notification.Position.MIDDLE);
+        }
+    }
+
+    private void showCandidateEditDialog(UUID candidateId, String currentCode) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Edit suggested code");
+        TextField revised = new TextField("Revised code");
+        revised.setValue(currentCode);
+        revised.setWidthFull();
+        TextArea reason = new TextArea("Reason for edit");
+        reason.setWidthFull();
+        Button save = new Button("Save edit", click -> {
+            recordCandidateDecision(candidateId, ClinicalAnalysisWorkflowService.Decision.EDITED,
+                    revised.getValue(), reason.getValue());
+            dialog.close();
+        });
+        dialog.add(revised, reason);
+        dialog.getFooter().add(save, new Button("Cancel", click -> dialog.close()));
+        dialog.open();
+    }
+
+    private void showClarificationDialog(UUID candidateId) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Request documentation clarification");
+        TextArea reason = new TextArea("Clarification required");
+        reason.setWidthFull();
+        Button save = new Button("Record clarification", click -> {
+            recordCandidateDecision(candidateId,
+                    ClinicalAnalysisWorkflowService.Decision.CLARIFICATION_REQUESTED, "", reason.getValue());
+            dialog.close();
+        });
+        dialog.add(reason);
+        dialog.getFooter().add(save, new Button("Cancel", click -> dialog.close()));
+        dialog.open();
     }
 
     private boolean analysisServiceEnabled() {

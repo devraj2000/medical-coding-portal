@@ -17,6 +17,10 @@ spring:
     multipart:
       max-file-size: 25MB
       max-request-size: 25MB
+  ai:
+    model:
+      chat: none
+      embedding: none
 app:
   storage-dir: ${STORAGE_DIR:./data/private-documents}
   storage-encryption-key: ${DOCUMENT_STORAGE_ENCRYPTION_KEY:}
@@ -44,6 +48,13 @@ app:
   openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
   ai-assistant:
     enabled: ${AI_ASSISTANT_ENABLED:false}
+    temperature: ${AI_TEMPERATURE:0.1}
+    max-input-tokens: ${AI_MAX_INPUT_TOKENS:6500}
+    max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:1200}
+  rag:
+    enabled: ${RAG_ENABLED:false}
+    vector-top-k: ${RAG_VECTOR_TOP_K:8}
+    similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.62}
 
 # TruCode integration settings. Credentials remain server-side.
 trucode:
