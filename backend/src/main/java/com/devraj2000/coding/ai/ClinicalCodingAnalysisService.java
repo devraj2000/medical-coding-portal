@@ -30,6 +30,7 @@ public class ClinicalCodingAnalysisService {
     private final TruCodeCodeService truCode;
     private final JTokkitTokenCountEstimator tokenEstimator = new JTokkitTokenCountEstimator();
     private ClinicalKnowledgeRagService ragService;
+    private com.devraj2000.coding.encoder.trucode.TruCodeCptReferencePersistenceService cptPersistence;
 
     @Autowired
     public ClinicalCodingAnalysisService(
@@ -44,6 +45,11 @@ public class ClinicalCodingAnalysisService {
     @Autowired(required = false)
     void setRagService(ClinicalKnowledgeRagService ragService) {
         this.ragService = ragService;
+    }
+
+    @Autowired(required = false)
+    void setCptPersistence(com.devraj2000.coding.encoder.trucode.TruCodeCptReferencePersistenceService service) {
+        this.cptPersistence = service;
     }
 
     public boolean isEnabled() {
@@ -191,6 +197,9 @@ public class ClinicalCodingAnalysisService {
         try {
             Map<String, Object> result = truCode.getDescription(code, type, serviceDate);
             if (result == null || result.isEmpty()) return new ReferenceResult("TRUCODE_NO_REFERENCE", "");
+            if ("CPT".equals(system) && cptPersistence != null) {
+                cptPersistence.cacheResponse(code, serviceDate, result);
+            }
             String returnedCode = String.valueOf(result.getOrDefault("value", ""));
             if (!code.equalsIgnoreCase(returnedCode)) {
                 return new ReferenceResult("TRUCODE_CODE_MISMATCH", "");

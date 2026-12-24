@@ -59,6 +59,9 @@ app:
 # TruCode integration settings. Credentials remain server-side.
 trucode:
   enabled: ${TRUCODE_ENABLED:false}
+  persistence:
+    # Enable only after iMedX confirms that its TruCode/AMA agreements permit CPT caching.
+    cpt-enabled: ${TRUCODE_CPT_PERSISTENCE_ENABLED:false}
   client:
     id: ${TRUCODE_CLIENT_ID:}
     secret: ${TRUCODE_CLIENT_SECRET:}
