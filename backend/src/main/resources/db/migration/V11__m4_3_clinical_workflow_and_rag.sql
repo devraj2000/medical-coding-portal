@@ -155,7 +155,7 @@ CREATE POLICY clinical_analysis_event_tenant_isolation ON clinical_analysis_even
 CREATE TABLE vector_store (
     id UUID PRIMARY KEY,
     content TEXT NOT NULL,
-    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    metadata JSON NOT NULL DEFAULT '{}'::json,
     embedding vector(1536) NOT NULL
 );
 CREATE INDEX idx_vector_store_embedding_hnsw
