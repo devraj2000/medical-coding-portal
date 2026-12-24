@@ -215,6 +215,9 @@ class TenantRlsPostgresTest {
                 INSERT INTO document_page
                   (id, tenant_id, document_id, page_number, extracted_text, extraction_status)
                 VALUES (?, ?, ?, 1, 'machine text', 'COMPLETED')
+                ON CONFLICT (document_id, page_number) DO UPDATE
+                   SET extracted_text = EXCLUDED.extracted_text,
+                       extraction_status = EXCLUDED.extraction_status
                 """);
              PreparedStatement revision = admin.prepareStatement("""
                 INSERT INTO document_text_revision
@@ -261,6 +264,26 @@ class TenantRlsPostgresTest {
 
     @Test
     void extractionQueueClaimsOnlyCleanDocumentsWithinTenantAndPersistsPages() throws Exception {
+        UUID extractionDocumentId = UUID.randomUUID();
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             PreparedStatement seedDocument = admin.prepareStatement("""
+                INSERT INTO coding_document
+                  (id, tenant_id, encounter_id, facility_id, uploaded_by, filename,
+                   original_filename, content_type, storage_path, sha256, byte_size,
+                   status, quarantined_at)
+                VALUES (?, ?, ?, ?, ?, 'queue-test.pdf', 'queue-test.pdf',
+                        'application/pdf', ?, ?, 10, 'QUARANTINED', now())
+                """)) {
+            seedDocument.setObject(1, extractionDocumentId);
+            seedDocument.setObject(2, TENANT_A);
+            seedDocument.setObject(3, ENCOUNTER_A);
+            seedDocument.setObject(4, FACILITY_A);
+            seedDocument.setObject(5, USER_A);
+            seedDocument.setString(6, extractionDocumentId.toString());
+            seedDocument.setString(7, "f".repeat(64));
+            seedDocument.executeUpdate();
+        }
         try (Connection runtime = runtimeConnection()) {
             runtime.setAutoCommit(false);
             setTenant(runtime, TENANT_A);
@@ -271,7 +294,7 @@ class TenantRlsPostgresTest {
                            scan_lease_until = now() + interval '10 minutes'
                      WHERE id = ?
                     """)) {
-                scanning.setObject(1, DOC_A);
+                scanning.setObject(1, extractionDocumentId);
                 assertEquals(1, scanning.executeUpdate());
             }
             try (PreparedStatement release = runtime.prepareStatement("""
@@ -280,7 +303,7 @@ class TenantRlsPostgresTest {
                            scan_engine = 'ClamAV', scan_lease_until = NULL
                      WHERE id = ?
                     """)) {
-                release.setObject(1, DOC_A);
+                release.setObject(1, extractionDocumentId);
                 assertEquals(1, release.executeUpdate());
             }
 
@@ -307,7 +330,7 @@ class TenantRlsPostgresTest {
                  ResultSet rs = claim.executeQuery()) {
                 assertTrue(rs.next(), "A clean tenant document should be claimable");
                 claimedId = rs.getObject(1, UUID.class);
-                assertEquals(DOC_A, claimedId);
+                assertEquals(extractionDocumentId, claimedId);
                 assertFalse(rs.next(), "Only one eligible document exists for tenant A");
             }
 
@@ -341,7 +364,7 @@ class TenantRlsPostgresTest {
             setTenant(tenantB, TENANT_B);
             try (PreparedStatement hidden = tenantB.prepareStatement(
                     "SELECT count(*) FROM coding_document WHERE id = ?")) {
-                hidden.setObject(1, DOC_A);
+                hidden.setObject(1, extractionDocumentId);
                 try (ResultSet rs = hidden.executeQuery()) {
                     rs.next();
                     assertEquals(0, rs.getInt(1),
