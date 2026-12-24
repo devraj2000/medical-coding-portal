@@ -30,7 +30,7 @@ public class CmsIcdOrderFileAdapter {
         String version = safe(releaseVersion);
         if (version.isBlank()) throw new IllegalArgumentException("CMS release version is required.");
         List<String> output = new ArrayList<>();
-        output.add("code,active,billable,short_description,source_reference");
+        output.add("code,active,billable,short_description,long_description,source_reference");
         int lineNumber = 0;
         int validCodes = 0;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
@@ -56,7 +56,8 @@ public class CmsIcdOrderFileAdapter {
                     throw new IllegalArgumentException("Malformed valid code in CMS order file at line " + lineNumber);
                 String shortTitle = line.substring(16,76).trim();
                 String source = "CMS:" + system.name() + ":" + version + ":ORDER:" + order;
-                output.add(csv(code) + ",true,," + csv(shortTitle) + "," + csv(source));
+                String longTitle = line.substring(77).trim();
+                output.add(csv(code) + ",true,," + csv(shortTitle) + "," + csv(longTitle) + "," + csv(source));
                 validCodes++;
             }
         } catch (IOException ex) {
