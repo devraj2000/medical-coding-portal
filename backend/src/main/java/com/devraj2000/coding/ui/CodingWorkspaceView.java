@@ -225,7 +225,7 @@ public class CodingWorkspaceView extends VerticalLayout {
     }
 
     private boolean analysisServiceEnabled() {
-        return true;
+        return analysisService.isEnabled();
     }
 
     private static String evidenceLabel(List<ClinicalCodingAnalysisService.Evidence> evidence) {
