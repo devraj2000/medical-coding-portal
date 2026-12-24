@@ -61,3 +61,16 @@ The verifier is deliberately not an application-startup probe: deployments must 
 ## Not in M5.1
 
 The supplied API PDFs do not define search, edit, encoder research/reference, or DRG operations. Those remain unavailable until separately documented, licensed, and tested.
+
+
+## M5.2 — offline contract and reconciliation gate
+
+The automated `TruCodeSandboxContractTest` suite uses synthetic, non-PHI fixtures to verify:
+- Metadata is requested before a description lookup during connectivity verification.
+- Bearer authorization and an explicitly configured customer header are sent consistently.
+- The optional service date is forwarded to the description endpoint.
+- The returned code and code type must match the requested identity.
+- Disabled integration makes no vendor call.
+- Vendor HTTP failures propagate and cannot be reported as successful validation.
+
+These are deterministic mocked contract tests, not proof of live vendor connectivity. The live known-case reconciliation remains a deployment/vendor activity: use a TruCode-approved sandbox, a small set of vendor-approved non-PHI codes, and record expected versus actual descriptions and effective-date behaviour. Do not store licensed response content beyond the permitted licence scope.
