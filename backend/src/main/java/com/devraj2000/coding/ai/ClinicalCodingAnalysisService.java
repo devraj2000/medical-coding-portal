@@ -134,39 +134,36 @@ public class ClinicalCodingAnalysisService {
                 .filter(term -> !java.util.Set.of("the", "and", "for", "with", "from", "suggest", "extract",
                         "clinical", "clinically", "document", "possible", "candidate", "code", "codes").contains(term))
                 .distinct().toList();
-        List<DocumentService.ExtractedPage> ranked = pages.stream()
-                .filter(page -> page.text() != null && !page.text().isBlank())
-                .sorted(java.util.Comparator.<DocumentService.ExtractedPage>comparingInt(page -> {
-                    String text = page.text().toLowerCase(Locale.ROOT);
-                    return (int) terms.stream().filter(text::contains).count();
-                }).reversed().thenComparingInt(DocumentService.ExtractedPage::pageNumber))
-                .toList();
+        List<EvidenceChunk> chunks = new ArrayList<>();
+        for (DocumentService.ExtractedPage page : pages) {
+            if (page.text() == null || page.text().isBlank()) continue;
+            String pageText = page.text().trim();
+            for (int start = 0; start < pageText.length() && chunks.size() < 500; start += 1_250) {
+                int end = Math.min(pageText.length(), start + 1_400);
+                String excerpt = pageText.substring(start, end).trim();
+                if (!excerpt.isBlank()) {
+                    String normalized = excerpt.toLowerCase(Locale.ROOT);
+                    int score = (int) terms.stream().filter(normalized::contains).count();
+                    chunks.add(new EvidenceChunk(page.pageNumber(), start, excerpt, score));
+                }
+                if (end == pageText.length()) break;
+            }
+        }
+        chunks.sort(java.util.Comparator.comparingInt(EvidenceChunk::score).reversed()
+                .thenComparingInt(EvidenceChunk::pageNumber).thenComparingInt(EvidenceChunk::offset));
         StringBuilder selected = new StringBuilder();
         int budget = 4_000;
-        for (DocumentService.ExtractedPage page : ranked) {
-            String text = page.text().trim();
-            String block = "PAGE " + page.pageNumber() + ":\n" + text + "\n\n";
-            int current = tokenEstimator.estimate(selected.toString());
-            int blockTokens = tokenEstimator.estimate(block);
-            if (current + blockTokens <= budget) {
+        for (EvidenceChunk chunk : chunks) {
+            String block = "PAGE " + chunk.pageNumber() + " EXCERPT:\\n" + chunk.text() + "\\n\\n";
+            if (tokenEstimator.estimate(selected.toString()) + tokenEstimator.estimate(block) <= budget) {
                 selected.append(block);
-                continue;
             }
-            int remaining = budget - current;
-            if (remaining < 100) break;
-            int chars = Math.min(text.length(), Math.max(250, remaining * 3));
-            String excerpt = text.substring(0, Math.min(chars, text.length()));
-            while (chars > 200 && tokenEstimator.estimate("PAGE " + page.pageNumber() + ":\n" + excerpt) > remaining) {
-                chars = Math.max(200, chars - 100);
-                excerpt = text.substring(0, Math.min(chars, text.length()));
-            }
-            if (!excerpt.isBlank()) selected.append("PAGE ").append(page.pageNumber()).append(":\n")
-                    .append(excerpt).append("\n\n");
-            break;
         }
         if (selected.isEmpty()) throw new IllegalArgumentException("No document evidence fits the configured token budget.");
         return selected.toString();
     }
+
+    private record EvidenceChunk(int pageNumber, int offset, String text, int score) {}
 
     private String truncateByTokens(String text, int maxTokens) {
         if (tokenEstimator.estimate(text) <= maxTokens) return text;
