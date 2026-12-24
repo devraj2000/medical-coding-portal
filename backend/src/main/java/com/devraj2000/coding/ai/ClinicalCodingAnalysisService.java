@@ -59,14 +59,11 @@ public class ClinicalCodingAnalysisService {
         }
 
         Map<Integer, String> pageText = new HashMap<>();
-        StringBuilder evidence = new StringBuilder();
         for (DocumentService.ExtractedPage page : pages) {
             if (page.text() == null || page.text().isBlank()) continue;
             pageText.put(page.pageNumber(), page.text());
-            String block = "PAGE " + page.pageNumber() + ":\n" + page.text() + "\n\n";
-            evidence.append(block);
         }
-        if (evidence.isEmpty()) throw new IllegalArgumentException("No readable page text is available.");
+        if (pageText.isEmpty()) throw new IllegalArgumentException("No readable page text is available.");
 
         String release = releaseContext == null ? "" : releaseContext.trim();
         String enrichedQuestion = (question == null || question.isBlank()
