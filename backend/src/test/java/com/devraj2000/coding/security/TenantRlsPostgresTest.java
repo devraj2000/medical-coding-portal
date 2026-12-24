@@ -327,8 +327,7 @@ class TenantRlsPostgresTest {
                       FROM candidates c
                      WHERE d.id = c.id
                     RETURNING d.id
-                    """);
-                 ) {
+                    """)) {
                 claim.setObject(1, extractionDocumentId);
                 try (ResultSet rs = claim.executeQuery()) {
                 assertTrue(rs.next(), "A clean tenant document should be claimable");
