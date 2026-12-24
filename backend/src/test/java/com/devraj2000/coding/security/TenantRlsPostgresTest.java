@@ -251,8 +251,9 @@ class TenantRlsPostgresTest {
             try (PreparedStatement update = runtime.prepareStatement(
                     "UPDATE document_text_revision SET revised_text = 'tampered' WHERE id = ?")) {
                 update.setObject(1, revisionId);
-                assertEquals(0, update.executeUpdate(),
-                    "Runtime role cannot rewrite revision history through RLS or table policy");
+                SQLException immutable = assertThrows(SQLException.class, update::executeUpdate);
+                assertEquals("P0001", immutable.getSQLState(),
+                    "Revision history must reject updates even for the owning tenant");
             }
             runtime.rollback();
         }
