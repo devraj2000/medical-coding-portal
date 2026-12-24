@@ -26,6 +26,8 @@ import java.util.UUID;
 @PageTitle("Code-set source imports | MedCode")
 public class CodeSetImportView extends VerticalLayout {
     private final CodeSetImportService imports;
+    private final ComboBox<CodeSystem> system = new ComboBox<>("Code system");
+    private final TextField version = new TextField("Source version");
     private UUID releaseId;
     private byte[] codeSource;
     private String codeFilename;
@@ -37,12 +39,10 @@ public class CodeSetImportView extends VerticalLayout {
         addClassName("page");
         add(new H2("Governed code-set source ingestion"),
             new Paragraph("Upload source-derived UTF-8 CSV interchange files. Every row must retain its official source reference. A different administrator must approve each staged batch. CPT requires an AMA-authorised licence."));
-        ComboBox<CodeSystem> system=new ComboBox<>("Code system");
         system.setItems(CodeSystem.values());system.setValue(CodeSystem.ICD10CM);
         TextField label=new TextField("Release label");
         TextField authority=new TextField("Source authority");
         authority.setValue("CMS / NCHS");
-        TextField version=new TextField("Source version");
         DatePicker from=new DatePicker("Effective from");
         DatePicker through=new DatePicker("Effective through");
         ComboBox<String> licence=new ComboBox<>("Licence class");
@@ -58,11 +58,11 @@ public class CodeSetImportView extends VerticalLayout {
 
         MemoryBuffer codesBuffer=new MemoryBuffer();
         Upload codesUpload=new Upload(codesBuffer);
-        codesUpload.setAcceptedFileTypes(".csv","text/csv");
+        codesUpload.setAcceptedFileTypes(".csv","text/csv",".txt","text/plain");
         codesUpload.setMaxFiles(1);codesUpload.setMaxFileSize(50*1024*1024);
         codesUpload.addSucceededListener(e->{codeFilename=e.getFileName();try{codeSource=codesBuffer.getInputStream().readAllBytes();Notification.show("Code source uploaded: "+codeFilename);}catch(IOException ex){Notification.show("Could not read uploaded code source.");}});
         Button stageCodes=new Button("Stage code catalogue",event->stage("CODES"));
-        add(new H2("1. Code catalogue"),new Paragraph("Required CSV columns: code, active, billable, short_description, source_reference."),codesUpload,stageCodes);
+        add(new H2("1. Code catalogue"),new Paragraph("Upload normalized CSV for HCPCS/CPT, or the official CMS ICD-10-CM/PCS fixed-width order .txt file. CSV columns: code, active, billable, short_description, source_reference."),codesUpload,stageCodes);
 
         MemoryBuffer rulesBuffer=new MemoryBuffer();
         Upload rulesUpload=new Upload(rulesBuffer);
@@ -87,7 +87,11 @@ public class CodeSetImportView extends VerticalLayout {
             UUID batch;
             if("CODES".equals(kind)){
                 if(codeSource==null)throw new IllegalStateException("Upload the code catalogue first.");
-                batch=imports.stageCodes(releaseId,codeFilename,codeSource);
+                if(codeFilename.toLowerCase(java.util.Locale.ROOT).endsWith(".txt")) {
+                    if(system.getValue()!=CodeSystem.ICD10CM && system.getValue()!=CodeSystem.ICD10PCS)
+                        throw new IllegalArgumentException("CMS order TXT files are supported for ICD-10-CM and ICD-10-PCS only.");
+                    batch=imports.stageCmsIcdOrderFile(releaseId,codeFilename,codeSource,system.getValue(),version.getValue());
+                } else batch=imports.stageCodes(releaseId,codeFilename,codeSource);
             }else{
                 if(ruleSource==null)throw new IllegalStateException("Upload the rule file first.");
                 batch=imports.stageRules(releaseId,ruleFilename,ruleSource);
