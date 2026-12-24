@@ -40,8 +40,10 @@ public class DocumentService {
 
     public record DocumentMetadata(UUID id, String filename, String contentType,
                                    long byteSize, String sha256, String status,
-                                   UUID encounterId, String scanError) {}
+                                   UUID encounterId, String scanError,
+                                   String extractionStatus, String extractionError) {}
     public record EncounterOption(UUID id) {}
+    public record ExtractedPage(int pageNumber, String text) {}
 
     @Transactional
     public DocumentMetadata upload(UUID encounterId, MultipartFile file) throws IOException {
@@ -119,7 +121,7 @@ public class DocumentService {
             """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
 
         return new DocumentMetadata(documentId, filename, detectedType,
-            bytes.length, hash, "QUARANTINED", encounterId, null);
+            bytes.length, hash, "QUARANTINED", encounterId, null, "PENDING", null);
     }
 
     @Transactional(readOnly = true)
@@ -142,7 +144,8 @@ public class DocumentService {
         TenantActor actor = establishTenantContext();
         return jdbc.query("""
             SELECT d.id, d.filename, d.content_type, d.byte_size, d.sha256,
-                   d.status, d.encounter_id, d.scan_error
+                   d.status, d.encounter_id, d.scan_error,
+                   d.extraction_status, d.extraction_error
               FROM coding_document d
               JOIN user_facility uf ON uf.facility_id = d.facility_id
                                    AND uf.user_id = ?
@@ -157,7 +160,9 @@ public class DocumentService {
                 rs.getString("sha256"),
                 rs.getString("status"),
                 rs.getObject("encounter_id", UUID.class),
-                rs.getString("scan_error")
+                rs.getString("scan_error"),
+                rs.getString("extraction_status"),
+                rs.getString("extraction_error")
             ), actor.userId(), actor.tenantId());
     }
 
@@ -166,7 +171,8 @@ public class DocumentService {
         TenantActor actor = establishTenantContext();
         return jdbc.query("""
             SELECT d.id, d.filename, d.content_type, d.byte_size, d.sha256,
-                   d.status, d.encounter_id, d.created_at
+                   d.status, d.encounter_id, d.created_at,
+                   d.extraction_status, d.extraction_error
               FROM coding_document d
               JOIN user_facility uf ON uf.facility_id = d.facility_id
                                    AND uf.user_id = ?
@@ -174,17 +180,124 @@ public class DocumentService {
              WHERE d.id = ?
             """, rs -> {
                 if (!rs.next()) throw new java.util.NoSuchElementException("Document not found.");
-                return Map.of(
-                    "id", rs.getObject("id", UUID.class).toString(),
-                    "filename", rs.getString("filename"),
-                    "contentType", rs.getString("content_type"),
-                    "byteSize", rs.getLong("byte_size"),
-                    "sha256", rs.getString("sha256"),
-                    "status", rs.getString("status"),
-                    "encounterId", rs.getObject("encounter_id", UUID.class).toString(),
-                    "createdAt", rs.getTimestamp("created_at").toInstant().toString()
+                return Map.ofEntries(
+                    Map.entry("id", rs.getObject("id", UUID.class).toString()),
+                    Map.entry("filename", rs.getString("filename")),
+                    Map.entry("contentType", rs.getString("content_type")),
+                    Map.entry("byteSize", rs.getLong("byte_size")),
+                    Map.entry("sha256", rs.getString("sha256")),
+                    Map.entry("status", rs.getString("status")),
+                    Map.entry("encounterId", rs.getObject("encounter_id", UUID.class).toString()),
+                    Map.entry("createdAt", rs.getTimestamp("created_at").toInstant().toString()),
+                    Map.entry("extractionStatus", rs.getString("extraction_status")),
+                    Map.entry("extractionError", rs.getString("extraction_error") == null
+                        ? "" : rs.getString("extraction_error"))
                 );
             }, actor.userId(), documentId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExtractedPage> getExtractedPages(UUID documentId) {
+        TenantActor actor = establishTenantContext();
+        String extractedText = jdbc.query("""
+            SELECT d.extracted_text
+              FROM coding_document d
+              JOIN user_facility uf ON uf.facility_id = d.facility_id
+                                   AND uf.user_id = ?
+              JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
+             WHERE d.id = ?
+               AND d.status = 'AVAILABLE'
+               AND d.extraction_status = 'COMPLETED'
+            """, rs -> rs.next() ? rs.getString(1) : null,
+            actor.userId(), documentId);
+        if (extractedText == null) {
+            throw new java.util.NoSuchElementException("Extracted document text not found.");
+        }
+        List<ExtractedPage> pages = jdbc.query("""
+            SELECT page_number, COALESCE(reviewed_text, extracted_text) AS display_text
+              FROM document_page
+             WHERE tenant_id = ? AND document_id = ?
+             ORDER BY page_number
+            """, (rs, row) -> new ExtractedPage(
+                rs.getInt("page_number"), rs.getString("display_text")),
+            actor.tenantId(), documentId);
+        // DOCX extraction is document-level; PDF extraction preserves real page numbers.
+        return pages.isEmpty() ? List.of(new ExtractedPage(1, extractedText)) : pages;
+    }
+
+    /**
+     * Saves a human-reviewed page without overwriting machine extraction.
+     * The revision and audit event are committed atomically in the caller transaction.
+     */
+    @Transactional
+    public void saveReviewedPage(UUID documentId, int pageNumber, String revisedText, String reason) {
+        if (documentId == null || pageNumber < 1) {
+            throw new IllegalArgumentException("A valid document and page are required.");
+        }
+        if (revisedText == null || revisedText.isBlank() || revisedText.length() > 1_000_000) {
+            throw new IllegalArgumentException("Reviewed text must contain 1–1,000,000 characters.");
+        }
+        TenantActor actor = establishTenantContext();
+        Integer accessible = jdbc.queryForObject("""
+            SELECT count(*)
+              FROM coding_document d
+              JOIN user_facility uf ON uf.facility_id = d.facility_id AND uf.user_id = ?
+              JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
+             WHERE d.id = ? AND d.tenant_id = ?
+               AND d.status = 'AVAILABLE' AND d.extraction_status = 'COMPLETED'
+            """, Integer.class, actor.userId(), documentId, actor.tenantId());
+        if (accessible == null || accessible != 1) {
+            throw new SecurityException("Document review access denied.");
+        }
+
+        String previous = jdbc.query("""
+            SELECT COALESCE(reviewed_text, extracted_text)
+              FROM document_page
+             WHERE tenant_id = ? AND document_id = ? AND page_number = ?
+            """, rs -> rs.next() ? rs.getString(1) : null,
+            actor.tenantId(), documentId, pageNumber);
+        if (previous == null && pageNumber == 1) {
+            previous = jdbc.query("""
+                SELECT extracted_text FROM coding_document
+                 WHERE tenant_id = ? AND id = ?
+                """, rs -> rs.next() ? rs.getString(1) : null,
+                actor.tenantId(), documentId);
+        }
+        if (previous == null) {
+            throw new IllegalArgumentException("The requested extracted page does not exist.");
+        }
+
+        jdbc.update("""
+            INSERT INTO document_text_revision
+              (id, tenant_id, document_id, page_number, previous_text,
+               revised_text, reviewer_id, revision_reason)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, UUID.randomUUID(), actor.tenantId(), documentId, pageNumber,
+            previous, revisedText, actor.userId(), safeReviewReason(reason));
+
+        jdbc.update("""
+            INSERT INTO document_page
+              (id, tenant_id, document_id, page_number, extracted_text,
+               reviewed_text, reviewed_by, reviewed_at, extraction_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, now(), 'COMPLETED')
+            ON CONFLICT (document_id, page_number) DO UPDATE
+               SET reviewed_text = EXCLUDED.reviewed_text,
+                   reviewed_by = EXCLUDED.reviewed_by,
+                   reviewed_at = EXCLUDED.reviewed_at
+            """, UUID.randomUUID(), actor.tenantId(), documentId, pageNumber,
+            previous, revisedText, actor.userId());
+
+        jdbc.update("""
+            INSERT INTO document_audit_event
+              (id, tenant_id, document_id, actor_user_id, actor_type, event_type)
+            VALUES (?, ?, ?, ?, 'USER', 'DOCUMENT_TEXT_CORRECTED')
+            """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
+    }
+
+    private static String safeReviewReason(String reason) {
+        if (reason == null || reason.isBlank()) return null;
+        String normalized = reason.trim();
+        return normalized.length() > 500 ? normalized.substring(0, 500) : normalized;
     }
 
     private TenantActor establishTenantContext() {

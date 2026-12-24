@@ -205,4 +205,176 @@ class TenantRlsPostgresTest {
             runtime.commit();
         }
     }
+
+    @Test
+    void documentTextRevisionHistoryIsTenantIsolatedAndAppendOnly() throws Exception {
+        UUID revisionId = UUID.randomUUID();
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             PreparedStatement page = admin.prepareStatement("""
+                INSERT INTO document_page
+                  (id, tenant_id, document_id, page_number, extracted_text, extraction_status)
+                VALUES (?, ?, ?, 1, 'machine text', 'COMPLETED')
+                ON CONFLICT (document_id, page_number) DO UPDATE
+                   SET extracted_text = EXCLUDED.extracted_text,
+                       extraction_status = EXCLUDED.extraction_status
+                """);
+             PreparedStatement revision = admin.prepareStatement("""
+                INSERT INTO document_text_revision
+                  (id, tenant_id, document_id, page_number, previous_text,
+                   revised_text, reviewer_id, revision_reason)
+                VALUES (?, ?, ?, 1, 'machine text', 'reviewed text', ?, 'Corrected OCR')
+                """)) {
+            page.setObject(1, UUID.randomUUID());
+            page.setObject(2, TENANT_A);
+            page.setObject(3, DOC_A);
+            page.executeUpdate();
+            revision.setObject(1, revisionId);
+            revision.setObject(2, TENANT_A);
+            revision.setObject(3, DOC_A);
+            revision.setObject(4, USER_A);
+            revision.executeUpdate();
+        }
+
+        try (Connection runtime = runtimeConnection()) {
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_B);
+            try (PreparedStatement select = runtime.prepareStatement(
+                    "SELECT count(*) FROM document_text_revision WHERE id = ?")) {
+                select.setObject(1, revisionId);
+                try (ResultSet rs = select.executeQuery()) {
+                    rs.next();
+                    assertEquals(0, rs.getInt(1), "Tenant B must not see Tenant A's revision");
+                }
+            }
+            runtime.commit();
+
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_A);
+            try (PreparedStatement update = runtime.prepareStatement(
+                    "UPDATE document_text_revision SET revised_text = 'tampered' WHERE id = ?")) {
+                update.setObject(1, revisionId);
+                SQLException immutable = assertThrows(SQLException.class, update::executeUpdate);
+                assertEquals("P0001", immutable.getSQLState(),
+                    "Revision history must reject updates even for the owning tenant");
+            }
+            runtime.rollback();
+        }
+    }
+
+    @Test
+    void extractionQueueClaimsOnlyCleanDocumentsWithinTenantAndPersistsPages() throws Exception {
+        UUID extractionDocumentId = UUID.randomUUID();
+        try (Connection admin = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             PreparedStatement seedDocument = admin.prepareStatement("""
+                INSERT INTO coding_document
+                  (id, tenant_id, encounter_id, facility_id, uploaded_by, filename,
+                   original_filename, content_type, storage_path, sha256, byte_size,
+                   status, quarantined_at)
+                VALUES (?, ?, ?, ?, ?, 'queue-test.pdf', 'queue-test.pdf',
+                        'application/pdf', ?, ?, 10, 'QUARANTINED', now())
+                """)) {
+            seedDocument.setObject(1, extractionDocumentId);
+            seedDocument.setObject(2, TENANT_A);
+            seedDocument.setObject(3, ENCOUNTER_A);
+            seedDocument.setObject(4, FACILITY_A);
+            seedDocument.setObject(5, USER_A);
+            seedDocument.setString(6, extractionDocumentId.toString());
+            seedDocument.setString(7, "f".repeat(64));
+            seedDocument.executeUpdate();
+        }
+        try (Connection runtime = runtimeConnection()) {
+            runtime.setAutoCommit(false);
+            setTenant(runtime, TENANT_A);
+            try (PreparedStatement scanning = runtime.prepareStatement("""
+                    UPDATE coding_document
+                       SET status = 'SCANNING', scan_attempts = 1,
+                           scan_started_at = now(),
+                           scan_lease_until = now() + interval '10 minutes'
+                     WHERE id = ?
+                    """)) {
+                scanning.setObject(1, extractionDocumentId);
+                assertEquals(1, scanning.executeUpdate());
+            }
+            try (PreparedStatement release = runtime.prepareStatement("""
+                    UPDATE coding_document
+                       SET status = 'AVAILABLE', scanned_at = now(),
+                           scan_engine = 'ClamAV', scan_lease_until = NULL
+                     WHERE id = ?
+                    """)) {
+                release.setObject(1, extractionDocumentId);
+                assertEquals(1, release.executeUpdate());
+            }
+
+            UUID claimedId;
+            try (PreparedStatement claim = runtime.prepareStatement("""
+                    WITH candidates AS (
+                        SELECT id FROM coding_document
+                         WHERE id = ?
+                           AND status = 'AVAILABLE'
+                           AND extraction_status = 'PENDING'
+                           AND extraction_attempts < 3
+                         ORDER BY created_at
+                         FOR UPDATE SKIP LOCKED
+                         LIMIT 5
+                    )
+                    UPDATE coding_document d
+                       SET extraction_status = 'PROCESSING',
+                           extraction_attempts = extraction_attempts + 1,
+                           extraction_started_at = now(),
+                           extraction_lease_until = now() + interval '10 minutes'
+                      FROM candidates c
+                     WHERE d.id = c.id
+                    RETURNING d.id
+                    """)) {
+                claim.setObject(1, extractionDocumentId);
+                try (ResultSet rs = claim.executeQuery()) {
+                assertTrue(rs.next(), "A clean tenant document should be claimable");
+                claimedId = rs.getObject(1, UUID.class);
+                assertEquals(extractionDocumentId, claimedId);
+                assertFalse(rs.next(), "Only the isolated fixture is eligible for this claim");
+                }
+            }
+
+            try (PreparedStatement complete = runtime.prepareStatement("""
+                    UPDATE coding_document
+                       SET extracted_text = 'Synthetic extracted clinical text',
+                           extraction_status = 'COMPLETED',
+                           extraction_completed_at = now(),
+                           extraction_lease_until = NULL
+                     WHERE id = ? AND status = 'AVAILABLE'
+                       AND extraction_status = 'PROCESSING'
+                    """)) {
+                complete.setObject(1, claimedId);
+                assertEquals(1, complete.executeUpdate());
+            }
+            try (PreparedStatement page = runtime.prepareStatement("""
+                    INSERT INTO document_page
+                      (id, tenant_id, document_id, page_number, extracted_text, extraction_status)
+                    VALUES (?, ?, ?, 1, 'Synthetic extracted clinical text', 'COMPLETED')
+                    """)) {
+                page.setObject(1, UUID.randomUUID());
+                page.setObject(2, TENANT_A);
+                page.setObject(3, claimedId);
+                assertEquals(1, page.executeUpdate());
+            }
+            runtime.commit();
+        }
+
+        try (Connection tenantB = runtimeConnection()) {
+            tenantB.setAutoCommit(false);
+            setTenant(tenantB, TENANT_B);
+            try (PreparedStatement hidden = tenantB.prepareStatement(
+                    "SELECT count(*) FROM coding_document WHERE id = ?")) {
+                hidden.setObject(1, extractionDocumentId);
+                try (ResultSet rs = hidden.executeQuery()) {
+                    rs.next();
+                    assertEquals(0, rs.getInt(1),
+                        "Tenant B must not claim or read Tenant A's extracted document");
+                }
+            }
+            tenantB.rollback();
+        }
+    }
 }
