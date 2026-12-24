@@ -62,7 +62,7 @@ CREATE TABLE clinical_analysis_event (
     candidate_id UUID,
     actor_user_id UUID NOT NULL REFERENCES app_user(id),
     event_type VARCHAR(40) NOT NULL CHECK (event_type IN (
-      'CANDIDATE_ACCEPTED','CANDIDATE_REJECTED','CANDIDATE_EDITED',
+      'ANALYSIS_CREATED','CANDIDATE_ACCEPTED','CANDIDATE_REJECTED','CANDIDATE_EDITED',
       'CLARIFICATION_REQUESTED','REVIEW_APPROVED','REVIEW_REJECTED'
     )),
     previous_code VARCHAR(40),
@@ -78,7 +78,7 @@ CREATE TABLE clinical_analysis_event (
     CONSTRAINT ck_clinical_event_candidate_required CHECK (
       (event_type IN ('CANDIDATE_ACCEPTED','CANDIDATE_REJECTED','CANDIDATE_EDITED','CLARIFICATION_REQUESTED')
         AND candidate_id IS NOT NULL)
-      OR (event_type IN ('REVIEW_APPROVED','REVIEW_REJECTED') AND candidate_id IS NULL)
+      OR (event_type IN ('ANALYSIS_CREATED','REVIEW_APPROVED','REVIEW_REJECTED') AND candidate_id IS NULL)
     )
 );
 CREATE INDEX idx_clinical_event_run
