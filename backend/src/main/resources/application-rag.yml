@@ -18,7 +18,7 @@ spring:
         max-document-batch-size: 30
 app:
   rag:
-    enabled: true
+    enabled: ${RAG_ENABLED:true}
     vector-top-k: ${RAG_VECTOR_TOP_K:8}
     similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.62}
     enforce-effective-date: true
