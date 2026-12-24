@@ -94,7 +94,7 @@ public class CmsHcpcsArchiveAdapter {
         for (int i = 1; i < rows.size(); i++) {
             List<String> row = rows.get(i);
             String code = cell(row, codeIndex).toUpperCase(Locale.ROOT);
-            if (!supportedCode(code) || !recordAllowed(cell(row, recordIndex))) continue;
+            if (!supportedCode(code) || isAdaDentalCode(code) || !recordAllowed(cell(row, recordIndex))) continue;
             String actionDate = cell(row, effectiveIndex);
             String terminationDate = cell(row, terminationIndex);
             LocalDate effective = parseDate(actionDate, i + 1);
@@ -105,11 +105,6 @@ public class CmsHcpcsArchiveAdapter {
 
             String longDescription = cell(row, longIndex);
             String shortDescription = cell(row, shortIndex);
-            // D-series CDT descriptions are copyrighted by ADA; do not persist them.
-            if (code.matches("D[0-9]{4}")) {
-                longDescription = "";
-                shortDescription = "";
-            }
             unique.putIfAbsent(code, new CodeRow(code, active, shortDescription, longDescription, i + 1));
         }
         return List.copyOf(unique.values());
@@ -130,7 +125,7 @@ public class CmsHcpcsArchiveAdapter {
             String record = line.substring(10, 11);
             String description = line.substring(11, Math.min(91, line.length())).trim();
             String shortDescription = line.substring(91, Math.min(119, line.length())).trim();
-            if (("3".equals(record) || "7".equals(record)) && supportedCode(code)) {
+            if (("3".equals(record) || "7".equals(record)) && supportedCode(code) && !isAdaDentalCode(code)) {
                 records.put(code, new MutableCode(code, shortDescription, description, lineNumber));
             } else if (("4".equals(record) || "8".equals(record)) && records.containsKey(code) && !description.isBlank()) {
                 MutableCode current = records.get(code);
@@ -139,15 +134,16 @@ public class CmsHcpcsArchiveAdapter {
         }
         List<CodeRow> result = new ArrayList<>();
         for (MutableCode row : records.values()) {
-            boolean copyrighted = row.code.matches("D[0-9]{4}");
-            result.add(new CodeRow(row.code, true, copyrighted ? "" : row.shortDescription,
-                    copyrighted ? "" : row.longDescription, row.line));
+            result.add(new CodeRow(row.code, true, row.shortDescription, row.longDescription, row.line));
         }
         return List.copyOf(result);
     }
 
     private static boolean supportedCode(String code) {
         return code.matches("[A-HJ-NP-V][0-9]{4}|[A-Z0-9]{2}");
+    }
+    private static boolean isAdaDentalCode(String code) {
+        return code.matches("D[0-9]{4}");
     }
     private static boolean recordAllowed(String record) {
         return record.isBlank() || "3".equals(record) || "7".equals(record);
