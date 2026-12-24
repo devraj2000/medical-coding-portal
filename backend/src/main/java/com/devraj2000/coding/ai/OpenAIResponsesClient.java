@@ -46,6 +46,7 @@ public class OpenAIResponsesClient {
     private final int maxOutputTokens;
     private final double temperature;
 
+    @Autowired
     public OpenAIResponsesClient(
             RestClient.Builder builder,
             ObjectMapper objectMapper,
