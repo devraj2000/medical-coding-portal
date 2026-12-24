@@ -29,7 +29,7 @@ class CmsHcpcsArchiveAdapterTest {
 
         assertTrue(normalized.contains("\"A0428\",true,true,\"Ambulance BLS\",\"Basic life support\""));
         assertTrue(normalized.contains("\"A0429\",false"));
-        assertTrue(normalized.contains("\"A0430\",false"));
+        assertTrue(normalized.contains("\"A0430\",false"));\n        assertTrue(normalized.contains("\"A0431\",true"));
         assertTrue(normalized.contains("\"B1\",true"));
         assertFalse(normalized.contains("D0120"));
         assertTrue(normalized.contains("CMS:HCPCS:hcpc2027_jan_anweb_v3.zip"));
