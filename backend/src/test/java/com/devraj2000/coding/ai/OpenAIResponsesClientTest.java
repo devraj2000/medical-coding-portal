@@ -45,6 +45,8 @@ class OpenAIResponsesClientTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.model").value("test-model"))
                 .andExpect(jsonPath("$.store").value(false))
+                .andExpect(jsonPath("$.temperature").value(0.1))
+                .andExpect(jsonPath("$.max_output_tokens").value(1200))
                 .andExpect(jsonPath("$.text.format.type").value("json_schema"))
                 .andExpect(jsonPath("$.text.format.schema.properties.facts.items.properties.evidence.items.properties.pageNumber.type").value("integer"))
                 .andRespond(withSuccess(responseBody, MediaType.APPLICATION_JSON));
@@ -54,6 +56,8 @@ class OpenAIResponsesClientTest {
         assertEquals("Clinical summary", result.analysis().path("summary").asText());
         assertTrue(result.analysis().path("requiresHumanReview").asBoolean());
         assertEquals(12, result.inputTokens());
+        assertTrue(result.estimatedInputTokens() > 0);
+        assertEquals(0.1, result.temperature());
         server.verify();
     }
 
