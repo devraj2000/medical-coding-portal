@@ -19,6 +19,7 @@ spring:
       max-request-size: 25MB
   ai:
     model:
+      chat: none
       embedding: none
 app:
   storage-dir: ${STORAGE_DIR:./data/private-documents}
