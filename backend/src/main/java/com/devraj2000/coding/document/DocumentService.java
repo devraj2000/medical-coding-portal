@@ -214,12 +214,12 @@ public class DocumentService {
             throw new java.util.NoSuchElementException("Extracted document text not found.");
         }
         List<ExtractedPage> pages = jdbc.query("""
-            SELECT page_number, extracted_text
+            SELECT page_number, COALESCE(reviewed_text, extracted_text) AS display_text
               FROM document_page
              WHERE tenant_id = ? AND document_id = ?
              ORDER BY page_number
             """, (rs, row) -> new ExtractedPage(
-                rs.getInt("page_number"), rs.getString("extracted_text")),
+                rs.getInt("page_number"), rs.getString("display_text")),
             actor.tenantId(), documentId);
         // DOCX extraction is document-level; PDF extraction preserves real page numbers.
         return pages.isEmpty() ? List.of(new ExtractedPage(1, extractedText)) : pages;
