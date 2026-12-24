@@ -160,7 +160,7 @@ public class ClinicalCodingAnalysisService {
     private static boolean releaseContainsExactEntry(String suppliedContext, String candidateRelease) {
         String expected = normalize(candidateRelease);
         if (expected.isBlank()) return false;
-        return java.util.Arrays.stream(suppliedContext.split("[;\\\\n,]"))
+        return java.util.Arrays.stream(suppliedContext.split("[;,]"))
                 .map(ClinicalCodingAnalysisService::normalize)
                 .anyMatch(expected::equals);
     }
