@@ -111,22 +111,47 @@ public class DocumentsView extends VerticalLayout {
 
     private void showExtractedText(DocumentMetadata document) {
         try {
+            java.util.List<DocumentService.ExtractedPage> pages =
+                documents.getExtractedPages(document.id());
             Dialog dialog = new Dialog();
-            dialog.setHeaderTitle("Extracted text — " + document.filename());
-            dialog.setWidth("min(900px, 90vw)");
+            dialog.setHeaderTitle("Review extracted text — " + document.filename());
+            dialog.setWidth("min(950px, 94vw)");
             VerticalLayout content = new VerticalLayout();
             content.setPadding(false);
             content.setSpacing(true);
-            for (DocumentService.ExtractedPage page : documents.getExtractedPages(document.id())) {
-                TextArea text = new TextArea("Page " + page.pageNumber());
-                text.setValue(page.text() == null ? "" : page.text());
-                text.setReadOnly(true);
-                text.setWidthFull();
-                text.setMinHeight("12rem");
-                content.add(text);
-            }
+
+            ComboBox<Integer> pageSelector = new ComboBox<>("Page");
+            pageSelector.setItems(pages.stream()
+                .map(DocumentService.ExtractedPage::pageNumber).toList());
+            pageSelector.setValue(pages.get(0).pageNumber());
+            TextArea editor = new TextArea("Reviewed text");
+            editor.setWidthFull();
+            editor.setMinHeight("22rem");
+            TextArea reason = new TextArea("Correction reason (optional)");
+            reason.setWidthFull();
+            reason.setMaxLength(500);
+            reason.setMaxHeight("6rem");
+            pageSelector.addValueChangeListener(event -> pages.stream()
+                .filter(page -> page.pageNumber() == event.getValue())
+                .findFirst().ifPresent(page -> editor.setValue(page.text() == null ? "" : page.text())));
+            editor.setValue(pages.get(0).text() == null ? "" : pages.get(0).text());
+
+            Button save = new Button("Save reviewed text", event -> {
+                try {
+                    documents.saveReviewedPage(document.id(), pageSelector.getValue(),
+                        editor.getValue(), reason.getValue());
+                    Notification.show("Reviewed text saved with an audit history.",
+                        4000, Notification.Position.MIDDLE);
+                    dialog.close();
+                    refreshDocuments();
+                } catch (RuntimeException ex) {
+                    Notification.show("Unable to save the correction. Verify access and try again.",
+                        5000, Notification.Position.MIDDLE);
+                }
+            });
+            content.add(pageSelector, editor, reason);
             dialog.add(content);
-            dialog.getFooter().add(new Button("Close", event -> dialog.close()));
+            dialog.getFooter().add(save, new Button("Close", event -> dialog.close()));
             dialog.open();
         } catch (RuntimeException ex) {
             Notification.show("Extracted text is no longer available. Refresh the document status.",
