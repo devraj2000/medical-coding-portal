@@ -13,7 +13,7 @@ public class CodeSetReleaseResolver {
   if(system==null||serviceDate==null)return Optional.empty();
   List<Release> matches=jdbc.query("""
    SELECT id,code_system,release_label,effective_from,effective_through,source_authority,source_version,licence_class
-   FROM code_set_release WHERE code_system=? AND approved=TRUE AND effective_from<=?
+   FROM coding_code_set_release WHERE code_system=? AND approved=TRUE AND effective_from<=?
    AND (effective_through IS NULL OR effective_through>=?) ORDER BY effective_from DESC
    """,(rs,row)->new Release(rs.getObject("id",UUID.class),CodeSystem.valueOf(rs.getString("code_system")),
     rs.getString("release_label"),rs.getDate("effective_from").toLocalDate(),
