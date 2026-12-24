@@ -139,6 +139,7 @@ public class OpenAIResponsesClient {
                 "code", stringSchema(),
                 "display", stringSchema(),
                 "rationale", stringSchema(),
+                "codeSetRelease", stringSchema(),
                 "evidence", evidenceArraySchema()));
         ObjectNode questions = properties.putObject("clarificationQuestions");
         questions.put("type", "array");
