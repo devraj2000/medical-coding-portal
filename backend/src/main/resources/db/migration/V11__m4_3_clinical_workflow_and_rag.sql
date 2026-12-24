@@ -88,37 +88,37 @@ CREATE INDEX idx_clinical_event_run
 
 
 CREATE FUNCTION prevent_clinical_analysis_candidate_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $m43$
 BEGIN
     RAISE EXCEPTION 'clinical_analysis_candidate is immutable; record a new decision event';
 END;
-$;
+$m43$;
 CREATE TRIGGER trg_clinical_analysis_candidate_immutable
     BEFORE UPDATE OR DELETE ON clinical_analysis_candidate
     FOR EACH ROW EXECUTE FUNCTION prevent_clinical_analysis_candidate_mutation();
 
 CREATE FUNCTION protect_clinical_analysis_run_payload() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $m43$
 BEGIN
     IF (to_jsonb(NEW) - 'status') IS DISTINCT FROM (to_jsonb(OLD) - 'status') THEN
         RAISE EXCEPTION 'clinical_analysis_run payload is immutable; only workflow status may change';
     END IF;
     RETURN NEW;
 END;
-$;
+$m43$;
 CREATE TRIGGER trg_clinical_analysis_run_payload_immutable
     BEFORE UPDATE ON clinical_analysis_run
     FOR EACH ROW EXECUTE FUNCTION protect_clinical_analysis_run_payload();
 
 CREATE FUNCTION enforce_clinical_analysis_event_actor() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $m43$
 BEGIN
     IF NEW.actor_user_id IS DISTINCT FROM nullif(current_setting('app.user_id', true), '')::uuid THEN
         RAISE EXCEPTION 'clinical analysis event actor must match the authenticated application user';
     END IF;
     RETURN NEW;
 END;
-$;
+$m43$;
 CREATE TRIGGER trg_clinical_analysis_event_actor
     BEFORE INSERT ON clinical_analysis_event
     FOR EACH ROW EXECUTE FUNCTION enforce_clinical_analysis_event_actor();
