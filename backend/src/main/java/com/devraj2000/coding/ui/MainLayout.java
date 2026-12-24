@@ -34,6 +34,7 @@ public class MainLayout extends AppLayout {
             nav.addItem(new SideNavItem("Organisations", "/admin/organisations"));
             nav.addItem(new SideNavItem("Facilities", "/admin/facilities"));
             nav.addItem(new SideNavItem("Audit log", "/admin/audit"));
+            nav.addItem(new SideNavItem("Code-set source imports", "/admin/code-sets/import"));
         }
         addToDrawer(nav);
     }
