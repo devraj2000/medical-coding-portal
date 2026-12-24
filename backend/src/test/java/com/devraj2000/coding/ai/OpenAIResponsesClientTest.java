@@ -7,6 +7,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.util.Map;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -16,11 +19,25 @@ class OpenAIResponsesClientTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
-    void sendsStructuredResponsesRequestAndParsesOutputWithoutLoggingContent() {
+    void sendsStructuredResponsesRequestAndParsesOutput() throws Exception {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         OpenAIResponsesClient client = new OpenAIResponsesClient(
                 builder, mapper, "test-secret", "test-model", true, "https://api.openai.com/v1");
+
+        String outputText = mapper.writeValueAsString(Map.of(
+                "summary", "Clinical summary",
+                "facts", List.of(),
+                "codeCandidates", List.of(),
+                "clarificationQuestions", List.of(),
+                "limitations", List.of(),
+                "requiresHumanReview", true));
+        String responseBody = mapper.writeValueAsString(Map.of(
+                "id", "resp_test",
+                "status", "completed",
+                "model", "test-model",
+                "output_text", outputText,
+                "usage", Map.of("input_tokens", 12, "output_tokens", 8)));
 
         server.expect(requestTo("https://api.openai.com/v1/responses"))
                 .andExpect(method(HttpMethod.POST))
@@ -29,15 +46,8 @@ class OpenAIResponsesClientTest {
                 .andExpect(jsonPath("$.model").value("test-model"))
                 .andExpect(jsonPath("$.store").value(false))
                 .andExpect(jsonPath("$.text.format.type").value("json_schema"))
-                .andRespond(withSuccess("""
-                    {
-                      "id":"resp_test",
-                      "status":"completed",
-                      "model":"test-model",
-                      "output_text":"{\\"summary\\":\\"Clinical summary\\",\\"facts\\":[],\\"codeCandidates\\":[],\\"clarificationQuestions\\":[],\\"limitations\\":[],\\"requiresHumanReview\\":true}",
-                      "usage":{"input_tokens":12,"output_tokens":8}
-                    }
-                    """, MediaType.APPLICATION_JSON));
+                .andExpect(jsonPath("$.text.format.schema.properties.facts.items.properties.evidence.items.properties.pageNumber.type").value("integer"))
+                .andRespond(withSuccess(responseBody, MediaType.APPLICATION_JSON));
 
         var result = client.analyse("Page 1: synthetic non-PHI evidence.", "Summarise facts.");
         assertEquals("resp_test", result.responseId());
@@ -57,15 +67,17 @@ class OpenAIResponsesClientTest {
     }
 
     @Test
-    void rejectsOutputThatDoesNotRequireHumanReview() {
+    void rejectsOutputThatDoesNotRequireHumanReview() throws Exception {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         OpenAIResponsesClient client = new OpenAIResponsesClient(
                 builder, mapper, "test-secret", "test-model", true, "https://api.openai.com/v1");
+        String outputText = mapper.writeValueAsString(Map.of(
+                "summary", "x", "requiresHumanReview", false));
+        String responseBody = mapper.writeValueAsString(Map.of(
+                "id", "resp_bad", "status", "completed", "output_text", outputText));
         server.expect(requestTo("https://api.openai.com/v1/responses"))
-                .andRespond(withSuccess("""
-                    {"id":"resp_bad","status":"completed","output_text":"{\\"summary\\":\\"x\\",\\"requiresHumanReview\\":false}"}
-                    """, MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess(responseBody, MediaType.APPLICATION_JSON));
         assertThrows(OpenAIResponsesClient.OpenAiProviderException.class,
                 () -> client.analyse("synthetic evidence", "question"));
         server.verify();
