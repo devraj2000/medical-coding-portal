@@ -225,6 +225,81 @@ public class DocumentService {
         return pages.isEmpty() ? List.of(new ExtractedPage(1, extractedText)) : pages;
     }
 
+    /**
+     * Saves a human-reviewed page without overwriting machine extraction.
+     * The revision and audit event are committed atomically in the caller transaction.
+     */
+    @Transactional
+    public void saveReviewedPage(UUID documentId, int pageNumber, String revisedText, String reason) {
+        if (documentId == null || pageNumber < 1) {
+            throw new IllegalArgumentException("A valid document and page are required.");
+        }
+        if (revisedText == null || revisedText.isBlank() || revisedText.length() > 1_000_000) {
+            throw new IllegalArgumentException("Reviewed text must contain 1–1,000,000 characters.");
+        }
+        TenantActor actor = establishTenantContext();
+        Integer accessible = jdbc.queryForObject("""
+            SELECT count(*)
+              FROM coding_document d
+              JOIN user_facility uf ON uf.facility_id = d.facility_id AND uf.user_id = ?
+              JOIN facility f ON f.id = d.facility_id AND f.status = 'ACTIVE'
+             WHERE d.id = ? AND d.tenant_id = ?
+               AND d.status = 'AVAILABLE' AND d.extraction_status = 'COMPLETED'
+            """, Integer.class, actor.userId(), documentId, actor.tenantId());
+        if (accessible == null || accessible != 1) {
+            throw new SecurityException("Document review access denied.");
+        }
+
+        String previous = jdbc.query("""
+            SELECT COALESCE(reviewed_text, extracted_text)
+              FROM document_page
+             WHERE tenant_id = ? AND document_id = ? AND page_number = ?
+            """, rs -> rs.next() ? rs.getString(1) : null,
+            actor.tenantId(), documentId, pageNumber);
+        if (previous == null && pageNumber == 1) {
+            previous = jdbc.query("""
+                SELECT extracted_text FROM coding_document
+                 WHERE tenant_id = ? AND id = ?
+                """, rs -> rs.next() ? rs.getString(1) : null,
+                actor.tenantId(), documentId);
+        }
+        if (previous == null) {
+            throw new IllegalArgumentException("The requested extracted page does not exist.");
+        }
+
+        jdbc.update("""
+            INSERT INTO document_text_revision
+              (id, tenant_id, document_id, page_number, previous_text,
+               revised_text, reviewer_id, revision_reason)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, UUID.randomUUID(), actor.tenantId(), documentId, pageNumber,
+            previous, revisedText, actor.userId(), safeReviewReason(reason));
+
+        jdbc.update("""
+            INSERT INTO document_page
+              (id, tenant_id, document_id, page_number, extracted_text,
+               reviewed_text, reviewed_by, reviewed_at, extraction_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, now(), 'COMPLETED')
+            ON CONFLICT (document_id, page_number) DO UPDATE
+               SET reviewed_text = EXCLUDED.reviewed_text,
+                   reviewed_by = EXCLUDED.reviewed_by,
+                   reviewed_at = EXCLUDED.reviewed_at
+            """, UUID.randomUUID(), actor.tenantId(), documentId, pageNumber,
+            previous, revisedText, actor.userId());
+
+        jdbc.update("""
+            INSERT INTO document_audit_event
+              (id, tenant_id, document_id, actor_user_id, actor_type, event_type)
+            VALUES (?, ?, ?, ?, 'USER', 'DOCUMENT_TEXT_CORRECTED')
+            """, UUID.randomUUID(), actor.tenantId(), documentId, actor.userId());
+    }
+
+    private static String safeReviewReason(String reason) {
+        if (reason == null || reason.isBlank()) return null;
+        String normalized = reason.trim();
+        return normalized.length() > 500 ? normalized.substring(0, 500) : normalized;
+    }
+
     private TenantActor establishTenantContext() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {
