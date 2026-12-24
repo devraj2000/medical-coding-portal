@@ -26,6 +26,31 @@ public class CodeSetImportService {
     public CodeSetImportService(JdbcTemplate jdbc, CodeStructureValidator structure) { this.jdbc = jdbc; this.structure = structure; }
 
     @Transactional
+    public UUID createRelease(CodeSystem system, String label, java.time.LocalDate from,
+                              java.time.LocalDate through, String authority, String version,
+                              String licenceClass) {
+        UUID actor = requireAdmin();
+        if (system == null || from == null || through != null && through.isBefore(from))
+            throw new IllegalArgumentException("A code system and valid effective-date range are required.");
+        String safeLabel=safe(label,120), safeAuthority=safe(authority,160), safeVersion=safe(version,120);
+        String licence=safe(licenceClass,40).toUpperCase(Locale.ROOT);
+        if(safeLabel.isBlank()||safeAuthority.isBlank()||safeVersion.isBlank())
+            throw new IllegalArgumentException("Release label, source authority and source version are required.");
+        if(!Set.of("PUBLIC","LICENSED","CUSTOMER_LICENSED").contains(licence))
+            throw new IllegalArgumentException("Unsupported source licence class.");
+        if(system==CodeSystem.CPT && (!safeAuthority.toUpperCase(Locale.ROOT).contains("AMA")
+                || !Set.of("LICENSED","CUSTOMER_LICENSED").contains(licence)))
+            throw new SecurityException("CPT release metadata must identify AMA and an authorised licence.");
+        UUID id=UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO coding_code_set_release(id,code_system,release_label,effective_from,effective_through,
+              source_authority,source_version,licence_class,approved,created_at)
+            VALUES (?,?,?,?,?,?,?,?,FALSE,now())
+            """,id,system.name(),safeLabel,from,through,safeAuthority,safeVersion,licence);
+        return id;
+    }
+
+    @Transactional
     public UUID stageCodes(UUID releaseId, String filename, byte[] source) {
         return stage(releaseId, filename, source, "CODES");
     }
