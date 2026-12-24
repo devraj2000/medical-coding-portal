@@ -82,7 +82,7 @@ public class ClinicalCodingAnalysisService {
         String combinedContext = selectedEvidence;
         if (!ragContext.isBlank()) {
             combinedContext += "\n\nLICENSED CODING REFERENCE CONTEXT (reference only; not patient evidence):\n"
-                    + truncateByTokens(ragContext, 1_000);
+                    + truncateByTokens(ragContext, 700);
         }
         OpenAIResponsesClient.AnalysisResponse response = openAi.analyse(combinedContext, enrichedQuestion);
         JsonNode analysis = response.analysis();
@@ -145,7 +145,7 @@ public class ClinicalCodingAnalysisService {
                 }).reversed().thenComparingInt(DocumentService.ExtractedPage::pageNumber))
                 .toList();
         StringBuilder selected = new StringBuilder();
-        int budget = 4_600;
+        int budget = 4_000;
         for (DocumentService.ExtractedPage page : ranked) {
             String text = page.text().trim();
             String block = "PAGE " + page.pageNumber() + ":\n" + text + "\n\n";
